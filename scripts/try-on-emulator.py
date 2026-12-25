@@ -237,6 +237,21 @@ def buttons():
     expect("brings the buttons back", changed(third, shot("now")) < 0.01)
 
 
+def pick(name):
+    """Pick a file in Android's picker, wherever the picker opened."""
+    wanted = f'text="{name}'
+    if press(wanted):
+        return True
+    press('content-desc="Show roots"')
+    press('text="Downloads"')
+    for _ in range(3):
+        if press(wanted):
+            return True
+        shell("input swipe 500 1600 500 600 300")
+        time.sleep(2)
+    return False
+
+
 def main():
     out.mkdir(parents=True, exist_ok=True)
     adb("root")
@@ -286,8 +301,7 @@ def main():
     push("open")
     time.sleep(4)
     shot("7-picker")
-    picked = press('text="band.mid') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="band.mid'))
-    expect("opens a file from the picker", picked and logged("opened band.mid"))
+    expect("opens a file from the picker", pick("band.mid") and logged("opened band.mid"))
     time.sleep(2)
     shot("8-picked")
 
