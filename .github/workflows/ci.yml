@@ -28,7 +28,8 @@ env:
   MSRV: "1.99"
   # Debian/Ubuntu packages the build needs on Linux, space-separated
   # (e.g. libasound2-dev). Empty: none.
-  APT_PACKAGES: ""
+  # The desktop window, for trying changes, looks for the system's fonts.
+  APT_PACKAGES: "libfontconfig1-dev"
 
 jobs:
   rust:
@@ -90,6 +91,8 @@ jobs:
     needs: rust
     if: needs.rust.outputs.present == 'true'
     runs-on: ${{ matrix.os }}
+    # Linux only: the app runs on phones, and nobody runs it on Windows. macOS
+    # joins with the iOS app, whose tests it can run.
     strategy:
       fail-fast: false
       matrix:
@@ -97,9 +100,6 @@ jobs:
           - { name: Linux x86_64, os: ubuntu-24.04, toolchain: stable }
           - { name: Linux x86_64 MSRV, os: ubuntu-24.04, toolchain: msrv }
           - { name: Linux ARM64, os: ubuntu-24.04-arm, toolchain: stable }
-          - { name: Windows x86_64, os: windows-2025, toolchain: stable }
-          - { name: Windows ARM64, os: windows-11-arm, toolchain: stable }
-          - { name: macOS, os: macos-15, toolchain: stable }
     steps:
       - uses: actions/checkout@v5
       - uses: dtolnay/rust-toolchain@master
@@ -157,10 +157,99 @@ jobs:
           command: check
           arguments: --all-features
 
+  apk:
+    name: APK (${{ matrix.abi }})
+    needs: rust
+    if: needs.rust.outputs.present == 'true'
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Phones and tablets, and the emulators below.
+          - { abi: arm64-v8a, target: aarch64-linux-android }
+          - { abi: x86_64, target: x86_64-linux-android }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.MSRV }}
+          targets: ${{ matrix.target }}
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apk-${{ matrix.abi }}
+      # The only place that sees android/'s code: elsewhere it is empty.
+      - name: Clippy for Android
+        if: matrix.abi == 'arm64-v8a'
+        run: cargo clippy --locked --target ${{ matrix.target }} -p oxiguitar-android -- -D warnings
+      # Signed with a debug key made in the run, never a real one.
+      - name: Build
+        run: |
+          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
+          scripts/build-apk.sh ${{ matrix.abi }} "dist/oxiguitar-debug-${{ matrix.abi }}.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: oxiguitar-debug-${{ matrix.abi }}
+          path: dist/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  emulator:
+    name: Android ${{ matrix.version }}
+    needs: apk
+    runs-on: ubuntu-24.04
+    env:
+      # avdmanager and the emulator don't agree on where devices are kept.
+      ANDROID_AVD_HOME: /home/runner/avd
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest the app is for, and the newest, with 16 KB pages.
+          - { version: 8, image: "android-26;google_apis" }
+          - { version: 16, image: "android-36;google_apis_ps16k" }
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/download-artifact@v7
+        with:
+          name: oxiguitar-debug-x86_64
+      - name: KVM and the emulator
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends imagemagick python3-pil
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          image="system-images;${{ matrix.image }};x86_64"
+          (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6
+      - name: Try it
+        timeout-minutes: 20
+        run: |
+          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
+          emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 > emulator.log 2>&1 &
+          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -n 40 emulator.log; exit 1; }
+          sleep 10
+          /usr/bin/python3 scripts/try-on-emulator.py oxiguitar-debug-x86_64.apk out
+      - name: The screenshots in one small picture, as text (for who reads only logs)
+        if: always()
+        run: |
+          montage out/*.png -resize 300x600 -geometry +4+4 -tile 5x -background gray -quality 55 out/sheet.jpg
+          echo "SHEET-BEGIN"; base64 -w 1000 out/sheet.jpg; echo "SHEET-END"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-${{ matrix.version }}
+          path: out
+          retention-days: 14
+
   ci-success:
     name: ci-success
     if: always()
-    needs: [rust, fmt, lint, test, deny]
+    needs: [rust, fmt, lint, test, deny, apk, emulator]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed

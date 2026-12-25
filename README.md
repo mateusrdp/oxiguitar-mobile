@@ -1,11 +1,38 @@
 # oxiguitar-mobile
 
-OxiGuitar Mobile
+OxiGuitar for Android, and later for iOS: a viewer for Guitar Pro and MIDI
+files. A basic player and an editor come next.
 
 Part of [OxiGuitar](https://github.com/mateusrdp/oxiguitar), a free, open-source
 guitar tablature and score viewer, editor and player for Windows, macOS and
-Linux. The user manual and the plugin developer guide live in the
-[OxiGuitar repository](https://github.com/mateusrdp/oxiguitar).
+Linux. The app is built on the same core and reads files through the same
+plugins.
+
+Not released yet. It asks for no permission, not even the internet, and has no
+Google library or service in it. It needs Android 8 or later.
+
+## Building
+
+The APK needs Rust, Python 3, a JDK, and Android's SDK and NDK, but no Gradle
+and no Android Studio:
+
+```sh
+rustup target add aarch64-linux-android
+ANDROID_HOME=... ANDROID_NDK_HOME=... scripts/build-apk.sh arm64-v8a oxiguitar.apk
+```
+
+The same window opens on a Linux desktop (X11), to try changes without a phone:
+
+```sh
+python3 scripts/pack-plugins.py --out target/desktop/plugins
+cargo run --release -p oxiguitar-mobile --features desktop --example desktop -- target/desktop SONG
+```
+
+| Folder | What is in it |
+| --- | --- |
+| `app` | The program, the same on every system |
+| `android` | What Android needs around it |
+| `plugins` | OxiGuitar's released plugins, built as libraries for the APK |
 
 ## Testing
 

@@ -1,0 +1,118 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+//! Opening files, through the same plugins and the same host as the desktop.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use oxiguitar_host::{Core, Folders, Level, NO_DISPLAY, OpenError, Plugins, SharedSettings};
+use oxiguitar_model::Score;
+
+/// An open file.
+#[derive(Clone, Debug)]
+pub struct Document {
+    /// The file's name, with its extension.
+    pub name: String,
+    /// What is in it.
+    pub score: Arc<Score>,
+}
+
+impl Document {
+    /// What the window calls it: the song's title, or the file's name.
+    #[must_use]
+    pub fn title(&self) -> &str {
+        match self.score.info.title.trim() {
+            "" => &self.name,
+            title => title,
+        }
+    }
+}
+
+/// Plugins' messages go to the system's log.
+struct Log;
+
+impl Core for Log {
+    fn notify(&self, _: Level, text: String) {
+        eprintln!("plugin: {text}");
+    }
+}
+
+/// Reads files with the plugins in the app's folder.
+#[derive(Clone)]
+pub struct Reader(Plugins);
+
+impl Reader {
+    /// Finds the plugins in `data`'s `plugins` folder, the first time.
+    ///
+    /// There is one for the whole process: a plugin starts once per process,
+    /// and Android keeps the process when the user leaves with Back, then
+    /// runs the program again in it.
+    ///
+    /// The host's crash reports stay off: phones report crashes themselves.
+    #[must_use]
+    pub fn new(data: &Path, cache: &Path) -> Reader {
+        static PLUGINS: OnceLock<Plugins> = OnceLock::new();
+        Reader(PLUGINS.get_or_init(|| find(data, cache)).clone())
+    }
+
+    /// Reads a file's contents. The error is a sentence for the user.
+    pub fn read(&self, name: &str, data: &[u8]) -> Result<Document, String> {
+        let extension = Path::new(name).extension().and_then(|e| e.to_str());
+        let opened = self.0.open(data, extension).map_err(|e| match e {
+            // The host's own words are about installing plugins, which
+            // the app has no way to do.
+            OpenError::Unrecognised(_) => {
+                format!("{name} isn't a Guitar Pro or MIDI file.")
+            }
+            OpenError::Read(e) => format!("{name} can't be opened: {e}"),
+        })?;
+        let mut score = oxiguitar_model::wire::from_wire(opened.read.score)
+            .map_err(|e| format!("{name} holds a score this app can't show ({e})."))?;
+        // As the desktop does: pitches get a string and a fret, and only the
+        // spellings that differ from OxiGuitar's own are kept.
+        oxiguitar_edit::finger_pitched(&mut score);
+        oxiguitar_edit::plain_spellings(&mut score);
+        Ok(Document {
+            name: name.to_owned(),
+            score: Arc::new(score),
+        })
+    }
+}
+
+fn find(data: &Path, cache: &Path) -> Plugins {
+    let folders = Folders {
+        config: data.to_owned(),
+        data: data.to_owned(),
+        user_plugins: data.join("plugins"),
+        cache: cache.to_owned(),
+        system_plugins: Vec::<PathBuf>::new(),
+        program_plugins: None,
+    };
+    let plugins = Plugins::discover(
+        &folders.default_plugin_folders(),
+        SharedSettings::default(),
+        NO_DISPLAY,
+        Arc::new(Log),
+    );
+    plugins.use_folders(folders);
+    plugins
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_song_without_a_title_goes_by_its_file() {
+        let mut score = Score::new();
+        let named = |score: &Score| Document {
+            name: "riff.gp5".into(),
+            score: Arc::new(score.clone()),
+        };
+        score.info.title = "  ".into();
+        assert_eq!(named(&score).title(), "riff.gp5");
+        score.info.title = "Riff".into();
+        assert_eq!(named(&score).title(), "Riff");
+    }
+}

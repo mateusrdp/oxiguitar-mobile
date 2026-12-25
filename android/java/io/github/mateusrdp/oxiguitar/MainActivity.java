@@ -1,0 +1,139 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+package io.github.mateusrdp.oxiguitar;
+
+import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.ContentResolver;
+import android.content.Intent;
+import android.database.Cursor;
+import android.graphics.Insets;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.provider.OpenableColumns;
+import android.view.WindowInsets;
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+
+/**
+ * The activity, with what Android only tells an activity's own methods: the
+ * document that was picked or that another app opens with this one, and how
+ * much of the window the system's bars cover. Everything else is native.
+ */
+public class MainActivity extends NativeActivity {
+    private static final int OPEN = 1;
+    /** Far more than any score: whatever is bigger was picked by mistake. */
+    private static final int BIGGEST = 64 << 20;
+
+    static {
+        // NativeActivity loads the library too, but native methods are only
+        // looked up in libraries that Java loaded.
+        System.loadLibrary("oxiguitar");
+    }
+
+    private static native void opened(String name, byte[] contents);
+
+    private static native void failed(String why);
+
+    /** How much the system's bars and the cut-outs cover, in pixels. */
+    private static native void covered(int left, int top, int right, int bottom);
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        super.onCreate(saved);
+        getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
+            tell(insets);
+            return view.onApplyWindowInsets(insets);
+        });
+        // Not when Android makes the activity again: the intent is an old one.
+        if (saved == null) {
+            open(getIntent());
+        }
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        open(intent);
+    }
+
+    @SuppressWarnings("deprecation") // The only ones before Android 11.
+    private static void tell(WindowInsets insets) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            Insets i = insets.getInsets(
+                    WindowInsets.Type.systemBars() | WindowInsets.Type.displayCutout());
+            covered(i.left, i.top, i.right, i.bottom);
+        } else {
+            covered(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
+                    insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+        }
+    }
+
+    /** Shows Android's document picker. Called from the native thread. */
+    public void pick() {
+        // Android has no type for Guitar Pro files, so every file is offered.
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("*/*");
+        runOnUiThread(() -> {
+            try {
+                startActivityForResult(intent, OPEN);
+            } catch (ActivityNotFoundException e) {
+                failed("This device has no file picker.");
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        if (request == OPEN && result == RESULT_OK) {
+            open(data);
+        }
+    }
+
+    private void open(Intent intent) {
+        Uri uri = intent == null ? null : intent.getData();
+        // Only what another app hands over: a file: address could name one of
+        // this app's own files.
+        if (uri != null && ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
+            new Thread(() -> read(uri), "open").start();
+        }
+    }
+
+    private void read(Uri uri) {
+        String name = "document";
+        try {
+            name = name(uri, name);
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            try (InputStream in = getContentResolver().openInputStream(uri)) {
+                if (in == null) {
+                    throw new IOException("it isn't there any more");
+                }
+                byte[] block = new byte[1 << 16];
+                for (int n = in.read(block); n >= 0; n = in.read(block)) {
+                    all.write(block, 0, n);
+                    if (all.size() > BIGGEST) {
+                        failed(name + " is too big to be a score.");
+                        return;
+                    }
+                }
+            }
+            opened(name, all.toByteArray());
+        } catch (IOException | RuntimeException e) {
+            // Any provider's own exception may come here, from another app.
+            failed(name + " can't be read: " + e.getMessage());
+        }
+    }
+
+    private String name(Uri uri, String otherwise) {
+        try (Cursor c = getContentResolver().query(
+                uri, new String[] {OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+            boolean named = c != null && c.moveToFirst() && c.getString(0) != null;
+            return named ? c.getString(0) : otherwise;
+        }
+    }
+}

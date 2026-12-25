@@ -1,0 +1,129 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+//! The entry point, the plugins that come in the APK, and the calls between
+//! here and `MainActivity.java`.
+
+use std::ffi::CString;
+use std::io::Read;
+use std::path::Path;
+
+use android_activity::AndroidApp;
+use jni::objects::{JByteArray, JClass, JObject, JString};
+use jni::sys::jint;
+use jni::{EnvUnowned, JavaVM, jni_sig, jni_str};
+use oxiguitar_mobile::{Place, opened, run};
+
+/// Where Android starts the program, on a thread of its own.
+#[unsafe(no_mangle)]
+fn android_main(app: AndroidApp) {
+    let ran = crate::backend::init(app.clone())
+        .map_err(|e| e.to_string())
+        .and_then(|()| place(app))
+        .and_then(|place| run(place).map_err(|e| e.to_string()));
+    if let Err(why) = ran {
+        eprintln!("ended: {why}");
+    }
+}
+
+fn place(app: AndroidApp) -> Result<Place, String> {
+    let data = app
+        .internal_data_path()
+        .ok_or("Android gave no data folder")?;
+    copy_plugins(&app, &data).map_err(|e| format!("the plugins can't be copied: {e}"))?;
+    Ok(Place {
+        cache: data.with_file_name("cache"),
+        data,
+        pick: Box::new(move || pick(&app)),
+    })
+}
+
+/// Copies the APK's plugins into the app's folder, where the host looks for
+/// them, when they aren't the ones already there: the build puts a digest of
+/// them all beside them. The digest is written last, so a copy that was cut
+/// short is made again.
+fn copy_plugins(app: &AndroidApp, data: &Path) -> std::io::Result<()> {
+    let assets = app.asset_manager();
+    let mut digest = String::new();
+    assets
+        .open(c"plugins.sha256")
+        .ok_or(std::io::ErrorKind::NotFound)?
+        .read_to_string(&mut digest)?;
+    let kept = data.join("plugins.sha256");
+    if std::fs::read_to_string(&kept).is_ok_and(|k| k == digest) {
+        return Ok(());
+    }
+    let to = data.join("plugins");
+    match std::fs::remove_dir_all(&to) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => std::fs::create_dir_all(&to)?,
+    }
+    for name in assets.open_dir(c"plugins").into_iter().flatten() {
+        let path = CString::new([b"plugins/", name.to_bytes()].concat())?;
+        if let Some(mut from) = assets.open(&path) {
+            let mut file = std::fs::File::create(to.join(&*name.to_string_lossy()))?;
+            std::io::copy(&mut from, &mut file)?;
+        }
+    }
+    std::fs::write(kept, digest)
+}
+
+/// Shows Android's document picker; the file comes back through `opened`.
+fn pick(app: &AndroidApp) {
+    // SAFETY: android-activity gives the process's Java VM, which lives as
+    // long as the process.
+    let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
+    let shown = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+        // SAFETY: a global reference to the activity that android-activity
+        // holds while the app runs, only borrowed for the call.
+        let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
+        env.call_method(&activity, jni_str!("pick"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+    if let Err(e) = shown {
+        opened(Err(format!("Android's file picker didn't open: {e}")));
+    }
+}
+
+/// `MainActivity.covered`: what the system's bars and the cut-outs cover, in
+/// pixels.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_covered<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+    left: jint,
+    top: jint,
+    right: jint,
+    bottom: jint,
+) {
+    crate::backend::covered([left, top, right, bottom]);
+}
+
+/// `MainActivity.opened`: a file's name and contents.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_opened<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    name: JString<'local>,
+    contents: JByteArray<'local>,
+) {
+    env.with_env(|env| -> jni::errors::Result<()> {
+        opened(Ok((name.to_string(), env.convert_byte_array(&contents)?)));
+        Ok(())
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
+/// `MainActivity.failed`: why there is no file, as a sentence.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_failed<'local>(
+    mut env: EnvUnowned<'local>,
+    _: JClass<'local>,
+    why: JString<'local>,
+) {
+    env.with_env(|_| -> jni::errors::Result<()> {
+        opened(Err(why.to_string()));
+        Ok(())
+    })
+    .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}

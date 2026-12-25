@@ -1,0 +1,22 @@
+[package]
+name = "mobile-plugin-gp"
+description = "OxiGuitar's released gp plugin as a library for the APK."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+authors.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lib]
+crate-type = ["cdylib"]
+# Nothing here to test, and the manifest's symbols are the plugin's.
+test = false
+doc = false
+
+[dependencies]
+oxiguitar-gp-plugin = { workspace = true, features = ["oxp"] }
+
+[lints]
+workspace = true

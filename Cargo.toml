@@ -1,0 +1,59 @@
+# OxiGuitar for phones and tablets (docs/design in github.com/mateusrdp/oxiguitar,
+# android.md). `app` is the program, the same on every system; `android` is what
+# Android needs around it, and iOS will get a crate of its own beside it;
+# `plugins/*` turn OxiGuitar's released plugins into libraries for the APK.
+[workspace]
+resolver = "3"
+members = ["app", "android", "plugins/*"]
+
+[workspace.package]
+version = "0.0.0"
+edition = "2024"
+rust-version = "1.99"
+license = "GPL-3.0-or-later"
+authors = ["Mateus Rocha de Paula", "The OxiGuitar contributors"]
+repository = "https://github.com/mateusrdp/oxiguitar-mobile"
+publish = false
+
+[workspace.dependencies]
+oxiguitar-mobile = { path = "app" }
+# OxiGuitar's core as it is, at the tag of its newest release: nothing in it
+# changes for mobile (Mateus, 25 Dec 2026).
+oxiguitar-model = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0", features = ["wire"] }
+oxiguitar-display = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
+oxiguitar-layout = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
+oxiguitar-render = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
+oxiguitar-edit = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
+oxiguitar-host = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
+# The released plugins the APK carries, each at its own tag.
+oxiguitar-gp3-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
+oxiguitar-gp4-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
+oxiguitar-gp5-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
+oxiguitar-gpx-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
+oxiguitar-gp-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
+oxiguitar-midi-file-plugin = { git = "https://github.com/mateusrdp/oxiguitar-midi-file", tag = "v1.0.0" }
+# An exact version: `android` draws through crates internal to Slint, which
+# have to be the same release. The core uses the same one.
+slint = { version = "=1.19.1", default-features = false, features = ["std", "compat-1-2"] }
+
+[workspace.lints.rust]
+# Denied, not forbidden: the code Slint makes from ui/ allows its own, and so
+# do android's two modules that talk to Java and EGL.
+unsafe_code = "deny"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unreachable_pub = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+print_stderr = "allow"
+undocumented_unsafe_blocks = "warn"
+
+[profile.release]
+# Small files. Keep the default `panic = "unwind"`: a plugin's panic is then
+# caught and the plugin withdrawn instead of closing the app.
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
