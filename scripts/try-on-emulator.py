@@ -377,10 +377,10 @@ def eink():
     moving = busy(4)
     push("scroll")
     push("screen")
-    # Colour, which the script couldn't find the bar in, then black on white.
     push("eink")
     colour = shot("5-eink-colour")
     expect("has an eInk mode in colour", bar(colour) is None and page_part(colour) > 0.5)
+    # Its button again, for black on white: `push` finds no bar in colour.
     tap(colour.width - LINE / 2 * density(), bottom - 1.5 * LINE * density())
     mono = shot("5-eink-mono")
     expect("has an eInk mode in black on white", is_plain(mono))
