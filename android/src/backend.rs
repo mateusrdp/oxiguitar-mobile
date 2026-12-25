@@ -79,6 +79,7 @@ pub(crate) fn init(app: AndroidApp) -> Result<(), slint::platform::SetPlatformEr
         app: app.clone(),
         redraw: Cell::new(false),
         shown: Cell::new(false),
+        fingers: Cell::new(false),
     });
     WINDOW.set(Rc::downgrade(&window));
     slint::platform::set_platform(Box::new(Android {
@@ -170,6 +171,8 @@ struct AndroidWindow {
     redraw: Cell<bool>,
     /// Whether Android has given a window to draw in.
     shown: Cell<bool>,
+    /// Whether the touch under way has had a second finger.
+    fingers: Cell<bool>,
 }
 
 impl WindowAdapter for AndroidWindow {
@@ -261,8 +264,9 @@ impl AndroidWindow {
                     .dispatch_event_with_result(WindowEvent::WindowActiveChanged(false))?;
             }
             MainEvent::InputAvailable => self.touches()?,
-            // From here Android may end the process without another word.
-            MainEvent::Stop => oxiguitar_mobile::leaving(),
+            // Something else is in front. `Stop`, after which Android may end
+            // the process without another word, can come seconds later.
+            MainEvent::Pause => oxiguitar_mobile::leaving(),
             _ => {}
         }
         Ok(())
@@ -294,6 +298,21 @@ impl AndroidWindow {
             MotionAction::Cancel => (TouchPhase::Cancelled, false),
             _ => return,
         };
+        // Upstream (i-slint-core 1.19.1): when a second finger lands, Slint
+        // releases the first, and after a pinch it presses with the finger
+        // that is left. Both count as a tap on what is under them. A pointer
+        // that has left can't tap. On update: see if `TouchState` still does.
+        match m.action() {
+            MotionAction::Down => self.fingers.set(false),
+            MotionAction::PointerDown => {
+                self.fingers.set(true);
+                self.window.dispatch_event(WindowEvent::PointerExited);
+            }
+            MotionAction::Up if self.fingers.get() => {
+                self.window.dispatch_event(WindowEvent::PointerExited);
+            }
+            _ => {}
+        }
         let scale = self.window.scale_factor();
         for (i, p) in m.pointers().enumerate() {
             if one && i != m.pointer_index() {

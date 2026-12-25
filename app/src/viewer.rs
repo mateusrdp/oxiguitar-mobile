@@ -81,7 +81,7 @@ pub fn back() {
 /// Makes a song of a file's name and contents.
 pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
 
-/// The user leaves the app, and the system may end it from now on without
+/// The user leaves the app, and the system may end it before long without
 /// another word: stops the sound and remembers where the song is. Called on
 /// the window's thread.
 pub fn leaving() {
