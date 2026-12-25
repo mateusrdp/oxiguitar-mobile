@@ -9,8 +9,9 @@
 //! ```
 
 use std::path::PathBuf;
+use std::sync::Arc;
 
-use oxiguitar_mobile::{System, opened, run};
+use oxiguitar_mobile::{File, System, opened, run};
 
 fn main() {
     let mut args = std::env::args_os().skip(1).map(PathBuf::from);
@@ -22,11 +23,12 @@ fn main() {
     let open = move || {
         for song in &songs {
             let name = song.file_name().unwrap_or_default().to_string_lossy();
-            opened(
-                std::fs::read(song)
-                    .map(|bytes| (name.clone().into_owned(), bytes))
-                    .map_err(|e| format!("{name} can't be read: {e}")),
-            );
+            let file = std::fs::read(song).map(|contents| File {
+                name: name.clone().into_owned(),
+                contents,
+                address: song.to_str().map(str::to_owned),
+            });
+            opened(file.map_err(|e| format!("{name} can't be read: {e}")));
         }
     };
     open();
@@ -35,6 +37,8 @@ fn main() {
         data,
         pick: Box::new(open),
         covered: Box::new(|_| {}),
+        read: Arc::new(|address| std::fs::read(address).ok()),
+        forget: Box::new(|_| {}),
     })
     .expect("the window runs");
 }

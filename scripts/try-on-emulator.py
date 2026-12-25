@@ -28,7 +28,7 @@ APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/eight-tracks.gp", ROOT / "fixtures/long-song.gp"]
 # The buttons of the bar, in order, and its colour and height (app/ui).
-BUTTONS = ["open", "tracks", "pages", "dark", "hide"]
+BUTTONS = ["files", "tracks", "pages", "dark", "hide"]
 BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
 LINE = 52
@@ -237,6 +237,40 @@ def buttons():
     expect("brings the buttons back", changed(third, shot("now")) < 0.01)
 
 
+def coming_back():
+    """Leaving and coming back, also after Android has ended the app."""
+    screen = shot("now")
+    shell(f"input swipe {screen.width // 2} {screen.height * 6 // 10} {screen.width // 2} {screen.height * 4 // 10} 300")
+    time.sleep(2)
+    left = shot("9-left")
+    shell("input keyevent BACK")
+    time.sleep(2)
+    start()
+    time.sleep(4)
+    expect("is where it was after leaving with Back", changed(left, shot("9-back")) < 0.01)
+    shell("input keyevent HOME")
+    time.sleep(3)
+    shell(f"am kill {APP}")
+    time.sleep(1)
+    expect("Android can end it in the background", not running())
+    start()
+    time.sleep(6)
+    expect("is where it was after Android ended it", changed(left, shot("9-killed")) < 0.01)
+
+    # The picked file is the first of the list. The one after it was handed
+    # over, and is gone since.
+    shell(f"rm {DOWNLOADS}/eight-tracks.gp")
+    push("files")
+    files = shot("9-files")
+    adb("logcat", "-c")
+    tap(files.width / 2, bar(files)[0] + (8 + 1.5 * LINE) * density())
+    expect("a recent file opens although it is gone", logged(r"opened (eight-tracks.gp|the file): 8 tracks"))
+    push("files")
+    adb("logcat", "-c")
+    tap(files.width / 2, bar(files)[0] + (8 + 1.5 * LINE) * density())
+    expect("a picked file opens again from its place", logged("opened long-song.gp"))
+
+
 def main():
     out.mkdir(parents=True, exist_ok=True)
     adb("root")
@@ -283,19 +317,17 @@ def main():
     time.sleep(3)
 
     adb("logcat", "-c")
-    push("open")
-    time.sleep(4)
+    push("files")
+    files = shot("7-files")
+    # The last line of the sheet opens the picker.
+    tap(files.width / 2, bar(files)[1] - (1.5 * LINE + 8) * density(), 6)
     shot("7-picker")
     picked = press('text="long-song.gp') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="long-song.gp'))
     expect("opens a file from the picker", picked and logged("opened long-song.gp"))
     time.sleep(2)
     shot("8-picked")
 
-    shell("input keyevent BACK")
-    time.sleep(2)
-    start()
-    time.sleep(4)
-    shot("9-again")
+    coming_back()
     expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
 
     (out / "now.png").unlink(missing_ok=True)

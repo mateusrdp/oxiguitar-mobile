@@ -7,12 +7,13 @@
 use std::ffi::CString;
 use std::io::Read;
 use std::path::Path;
+use std::sync::Arc;
 
 use android_activity::AndroidApp;
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::jint;
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
-use oxiguitar_mobile::{System, back, opened, run};
+use oxiguitar_mobile::{File, System, back, opened, run};
 
 /// Where Android starts the program, on a thread of its own.
 #[unsafe(no_mangle)]
@@ -31,12 +32,14 @@ fn system(app: AndroidApp) -> Result<System, String> {
         .internal_data_path()
         .ok_or("Android gave no data folder")?;
     copy_plugins(&app, &data).map_err(|e| format!("the plugins can't be copied: {e}"))?;
-    let other = app.clone();
+    let (back, reader, forgetter) = (app.clone(), app.clone(), app.clone());
     Ok(System {
         cache: data.with_file_name("cache"),
         data,
         pick: Box::new(move || pick(&app)),
-        covered: Box::new(move |over| over_page(&other, over)),
+        covered: Box::new(move |over| over_page(&back, over)),
+        read: Arc::new(move |address| read(&reader, address)),
+        forget: Box::new(move |address| forget(&forgetter, address)),
     })
 }
 
@@ -97,6 +100,47 @@ fn pick(app: &AndroidApp) {
     }
 }
 
+/// The contents of a file at an address Android let us keep.
+fn read(app: &AndroidApp, address: &str) -> Option<Vec<u8>> {
+    with_activity(app, |env, activity| {
+        let address = env.new_string(address)?;
+        let contents = env
+            .call_method(
+                activity,
+                jni_str!("read"),
+                jni_sig!("(Ljava/lang/String;)[B"),
+                &[JValue::Object(&address)],
+            )?
+            .l()?;
+        if contents.is_null() {
+            return Ok(None);
+        }
+        let contents = JByteArray::cast_local(env, contents)?;
+        env.convert_byte_array(&contents).map(Some)
+    })
+    .unwrap_or_else(|e| {
+        eprintln!("not read again: {e}");
+        None
+    })
+}
+
+/// Gives back the right to read an address.
+fn forget(app: &AndroidApp, address: &str) {
+    let told = with_activity(app, |env, activity| {
+        let address = env.new_string(address)?;
+        env.call_method(
+            activity,
+            jni_str!("forget"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&address)],
+        )
+        .map(drop)
+    });
+    if let Err(e) = told {
+        eprintln!("not forgotten: {e}");
+    }
+}
+
 /// Whether Back is for the app, to close what is over the page.
 fn over_page(app: &AndroidApp, over: bool) {
     let told = with_activity(app, |env, activity| {
@@ -132,16 +176,22 @@ extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_covered<'loca
     crate::backend::covered([left, top, right, bottom]);
 }
 
-/// `MainActivity.opened`: a file's name and contents.
+/// `MainActivity.opened`: a file's name and contents, and its address when
+/// Android lets us read it again, else an empty one.
 #[unsafe(no_mangle)]
 extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_opened<'local>(
     mut env: EnvUnowned<'local>,
     _: JClass<'local>,
     name: JString<'local>,
     contents: JByteArray<'local>,
+    address: JString<'local>,
 ) {
     env.with_env(|env| -> jni::errors::Result<()> {
-        opened(Ok((name.to_string(), env.convert_byte_array(&contents)?)));
+        opened(Ok(File {
+            name: name.to_string(),
+            contents: env.convert_byte_array(&contents)?,
+            address: Some(address.to_string()).filter(|a| !a.is_empty()),
+        }));
         Ok(())
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>();

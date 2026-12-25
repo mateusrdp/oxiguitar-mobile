@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { IconButton, Lines, Look } from "parts.slint";
+import { IconButton, Lines, Look, Sheet } from "parts.slint";
 
 // One tile of the page, in logical pixels at the zoom it was drawn for.
 export struct Tile {
@@ -21,7 +21,7 @@ export struct Paper {
 }
 
 // What is open over the page.
-export enum Panel { none, tracks }
+export enum Panel { none, files, tracks }
 
 export component AppWindow inherits Window {
     title: "OxiGuitar";
@@ -46,6 +46,8 @@ export component AppWindow inherits Window {
     out property <length> view-width: page.width;
     out property <length> view-height: page.height;
 
+    // The songs opened last, the open one first.
+    in property <[string]> recent;
     in property <[string]> tracks;
     in property <int> track;
     // The page as on paper, rather than as wide as the screen.
@@ -57,6 +59,7 @@ export component AppWindow inherits Window {
     in-out property <Panel> panel: Panel.none;
 
     callback open();
+    callback reopen(int);
     callback view-changed();
     callback resized();
     callback pinched();
@@ -143,7 +146,15 @@ export component AppWindow inherits Window {
             }
         }
 
-        if !root.has-document: IconButton {
+        if !root.has-document: Lines {
+            y: 24px;
+            height: open.y - self.y - 24px;
+            names: root.recent;
+            picked(i) => { root.reopen(i); }
+        }
+
+        open := IconButton {
+            visible: !root.has-document;
             x: (parent.width - self.width) / 2;
             y: parent.height * 0.6;
             width: 88px;
@@ -183,8 +194,9 @@ export component AppWindow inherits Window {
                 x: 0px;
                 y: 0px;
                 icon: Icons.folder;
-                label: "Open a file";
-                clicked => { root.open(); }
+                label: "Files";
+                on: root.panel == Panel.files;
+                clicked => { root.panel = root.panel == Panel.files ? Panel.none : Panel.files; }
             }
             IconButton {
                 x: 1 * parent.step-x;
@@ -229,21 +241,42 @@ export component AppWindow inherits Window {
             clicked => { root.panel = Panel.none; }
         }
 
-        if root.panel == Panel.tracks: Rectangle {
-            // Beside the bar, as tall as its lines and never over the whole
-            // page.
-            width: root.wide ? min(360px, view.width * 0.6) : view.width;
-            height: min(root.tracks.length * Look.touch + 16px, view.height * (root.wide ? 1 : 0.6));
-            x: view.width - self.width;
-            y: view.height - self.height;
-            background: Look.bar;
-            border-top-left-radius: 16px;
-            border-top-right-radius: root.wide ? 0px : 16px;
-            clip: true;
+        if root.panel == Panel.files: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: (root.recent.length + 1) * Look.touch;
 
             Lines {
-                y: 8px;
-                height: parent.height - 16px;
+                y: 0px;
+                height: parent.height - Look.touch;
+                names: root.recent;
+                chosen: 0;
+                picked(i) => {
+                    root.panel = Panel.none;
+                    root.reopen(i);
+                }
+            }
+            // The nearest to the thumb.
+            IconButton {
+                y: parent.height - self.height;
+                width: parent.width;
+                icon: Icons.folder;
+                label: "Open a file";
+                clicked => {
+                    root.panel = Panel.none;
+                    root.open();
+                }
+            }
+        }
+
+        if root.panel == Panel.tracks: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: root.tracks.length * Look.touch;
+
+            Lines {
                 names: root.tracks;
                 chosen: root.track;
                 picked(i) => {
