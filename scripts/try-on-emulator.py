@@ -573,8 +573,11 @@ def tablets():
     for inches, width, height in (("10", 1600, 2560), ("13", 2048, 2732)):
         # Two pixels for each logical one, as such tablets have.
         shell("wm density 320")
-        for way, size in (("upright", (width, height)), ("turned", (height, width))):
-            shell(f"wm size {size[0]}x{size[1]}")
+        shell(f"wm size {width}x{height}")
+        for way, rotation, size in (("upright", 0, (width, height)), ("turned", 1, (height, width))):
+            # Turned as in the hand: Android 8 loses touches on a screen that
+            # is only given the other shape.
+            shell(f"settings put system user_rotation {rotation}")
             time.sleep(4)
             name = f"7-tablet-{inches}-{way}"
             page = tablet_shot(name, *size)
@@ -593,6 +596,7 @@ def tablets():
                 expect("scrolls by itself there", changed(first, tablet_shot("now", *size)) > 0)
                 tap(*scroll)
                 expect("and stops", changed(tablet_shot("now", *size), tablet_shot("now", *size)) == 0)
+    shell("settings put system user_rotation 0")
     shell("wm size reset")
     shell("wm density reset")
     time.sleep(4)
