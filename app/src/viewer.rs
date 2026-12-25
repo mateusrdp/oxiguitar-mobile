@@ -90,7 +90,6 @@ pub fn back() {
 /// Makes a song of a file's name and contents.
 pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
 
-<<<<<<< HEAD
 /// The sound has to stop: another app needs to be heard, or the headphones it
 /// played to are gone. Any thread may say so.
 pub fn silence() {
@@ -131,10 +130,7 @@ pub fn sounds_added(name: Result<String, String>) {
     });
 }
 
-/// The user leaves the app, and the system may end it from now on without
-=======
 /// The user leaves the app, and the system may end it before long without
->>>>>>> practice
 /// another word: stops the sound and remembers where the song is. Called on
 /// the window's thread.
 pub fn leaving() {
