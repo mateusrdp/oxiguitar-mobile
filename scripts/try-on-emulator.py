@@ -403,10 +403,14 @@ def main():
     expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
 
     (out / "now.png").unlink(missing_ok=True)
+    # The last song is still being drawn, and a crash takes a moment to be
+    # written down.
+    time.sleep(3)
+    alive = running()
     log = adb("logcat", "-d")
     (out / "logcat.txt").write_text(log)
     wrong = [line for line in log.splitlines() if re.search(r"panicked|FATAL EXCEPTION|Fatal signal|ended:", line)]
-    expect("nothing crashed", running() and not wrong)
+    expect("nothing crashed", alive and not wrong)
     print("\n".join(wrong[:20]))
     print(f"{len(failures)} failed")
     return 1 if failures else 0
