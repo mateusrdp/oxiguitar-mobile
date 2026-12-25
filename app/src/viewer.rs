@@ -260,6 +260,30 @@ pub(crate) fn window(
     ui.on_covered(system.covered);
     ui.on_view_changed(with(&state, &ui, ask_tiles));
     ui.on_play(with(&state, &ui, playing::toggle));
+    ui.on_switch_loop(with(&state, &ui, playing::switch_loop));
+    ui.on_switch_count_in(with(&state, &ui, |s, ui| {
+        playing::set(s, ui, |p| p.set_count_in(!p.count_in()));
+    }));
+    ui.on_switch_metronome(with(&state, &ui, |s, ui| {
+        playing::set(s, ui, |p| p.set_metronome(!p.metronome()));
+    }));
+    ui.on_change_speed({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |percent| {
+            if let Some(ui) = ui.upgrade() {
+                let percent = u32::try_from(percent).unwrap_or(0);
+                playing::set(&state, &ui, |p| p.set_speed(percent));
+            }
+        }
+    });
+    ui.on_move_loop({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |first, x, y| {
+            if let Some(ui) = ui.upgrade() {
+                playing::move_loop(&state, &ui, first, x, y);
+            }
+        }
+    });
     ui.on_frame(with(&state, &ui, playing::frame));
     ui.on_tapped({
         let (state, ui) = (state.clone(), ui.as_weak());
@@ -448,6 +472,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         };
         s.document = Some(document);
         s.player.new_song();
+        playing::show_controls(&s, ui);
         list_recent(&s, ui);
         ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
         ui.set_track(i32::try_from(s.track).unwrap_or(0));
@@ -595,6 +620,7 @@ fn draw(state: &Shared, ui: &AppWindow) {
     ui.set_view_y(y);
     state.borrow_mut().kept_y = y;
     playing::show_cursor(&state.borrow(), ui);
+    playing::show_controls(&state.borrow(), ui);
     ask_tiles(state, ui);
 }
 
@@ -955,6 +981,106 @@ mod tests {
             listen(&app, 321.0);
             app.until("it ended", |ui| !ui.get_playing());
             assert_eq!(app.ui.get_cursor(), start);
+        });
+    }
+
+    #[test]
+    fn a_loop_starts_as_a_line_and_its_ends_can_be_dragged() {
+        on_window_thread(|| {
+            let app = App::new(&folder("loop"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Practice");
+            app.press("Loop");
+            let line = app.ui.get_loop();
+            assert_eq!(line.row_count(), 1);
+            let line = line.row_data(0).unwrap();
+            app.press("Play");
+            app.speaker.until_open(true);
+            // Far longer than the line's few bars of two seconds.
+            listen(&app, 60.5);
+            let cursor = app.ui.get_cursor();
+            assert!(app.ui.get_playing(), "a loop never ends");
+            assert!(cursor.top + cursor.height <= line.y + line.height + 1.0);
+            assert!(cursor.x >= line.x && cursor.x <= line.x + line.width);
+
+            // Its end to the middle of the next line, then its start too: it
+            // can't pass the end.
+            let next = line.y + line.height + line.height * 1.7;
+            app.ui
+                .invoke_move_loop(false, line.x + line.width / 2.0, next);
+            assert_eq!(app.ui.get_loop().row_count(), 2);
+            app.ui
+                .invoke_move_loop(true, line.x + line.width - 5.0, next);
+            let bar = app.ui.get_loop();
+            assert_eq!(bar.row_count(), 1);
+            let bar = bar.row_data(0).unwrap();
+            assert!(bar.y > line.y && bar.width < line.width / 2.0);
+            listen(&app, 9.0);
+            let cursor = app.ui.get_cursor();
+            assert!(cursor.top >= bar.y - 1.0, "it plays the bar that is left");
+            assert!(cursor.x >= bar.x && cursor.x <= bar.x + bar.width);
+            app.press("Loop");
+            assert_eq!(app.ui.get_loop().row_count(), 0);
+        });
+    }
+
+    #[test]
+    fn plays_slower_and_faster() {
+        on_window_thread(|| {
+            let app = App::new(&folder("speed"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Practice");
+            for _ in 0..10 {
+                app.press("Slower");
+            }
+            assert_eq!(app.ui.get_speed(), 50);
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.until("the cursor is there", |ui| ui.get_cursor().shown);
+            let first = app.ui.get_cursor();
+            // Half of the first beat, then two and a half beats at 100 %.
+            listen(&app, 0.5);
+            let slow = app.ui.get_cursor();
+            assert_eq!(slow.beat_x, first.beat_x, "still the first beat");
+            app.press("Speed");
+            assert_eq!(app.ui.get_speed(), 100);
+            listen(&app, 1.0);
+            assert!(app.ui.get_cursor().beat_x > slow.beat_x);
+            app.ui.invoke_change_speed(1000);
+            assert_eq!(app.ui.get_speed(), 200);
+            app.ui.invoke_change_speed(0);
+            assert_eq!(app.ui.get_speed(), 25);
+        });
+    }
+
+    #[test]
+    fn counts_in_and_clicks_with_the_music() {
+        on_window_thread(|| {
+            let app = App::new(&folder("clicks"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Practice");
+            app.press("Count-in");
+            assert!(app.ui.get_count_in());
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.until("the cursor is there", |ui| ui.get_cursor().shown);
+            let start = app.ui.get_cursor();
+            assert!(app.speaker.play(0.1) > 0.0, "a click");
+            listen(&app, 1.7);
+            assert_eq!(app.ui.get_cursor(), start, "not yet");
+            listen(&app, 0.8);
+            assert!(app.ui.get_cursor().x > start.x, "after a bar");
+
+            // The test's notes alone, then with the metronome's clicks.
+            let notes = app.speaker.play(1.0);
+            app.press("Metronome");
+            assert!(app.speaker.play(1.0) > notes);
+            app.press("Metronome");
+            app.speaker.play(0.1);
+            assert_eq!(app.speaker.play(1.0), notes);
         });
     }
 

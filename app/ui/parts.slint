@@ -9,6 +9,7 @@ export global Look {
     out property <color> pressed: #ffffff20;
     out property <color> on: #8ab4f8;
     out property <color> cursor: #4285f4;
+    out property <color> loop: #f29900;
     out property <color> text: #e8eaed;
     out property <color> faint: #9aa0a6;
     // The least a thumb hits without looking.
@@ -127,5 +128,50 @@ export component Sheet inherits Rectangle {
         y: 8px;
         height: parent.height - 16px;
         @children
+    }
+}
+
+// One end of the loop: a drop that hangs below the music, where the finger
+// that drags it doesn't cover the notes.
+export component LoopEnd inherits TouchArea {
+    in property <bool> first;
+    // The end's bottom corner, and how much of the page is seen.
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <length> room-width;
+    in property <length> room-height;
+    // Dragged: where the drop's corner now is.
+    callback dragged(length, length);
+
+    // Where in the drop the finger went down: it stays there.
+    property <length> from-x;
+    property <length> from-y;
+
+    visible: root.at-y > 0px && root.at-y < root.room-height;
+    x: root.at-x - self.width / 2 + (root.first ? -8px : 8px);
+    y: root.at-y;
+    width: 48px;
+    height: 40px;
+
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            root.from-x = root.mouse-x - (root.at-x - root.x);
+            root.from-y = root.mouse-y;
+        }
+    }
+    moved => {
+        root.dragged(root.x + root.mouse-x - root.from-x, root.y + root.mouse-y - root.from-y);
+    }
+
+    Rectangle {
+        // Whole, also at the end of a line that ends at the screen's edge.
+        x: clamp(root.first ? root.at-x - self.width : root.at-x, 0px, root.room-width - self.width) - root.x;
+        y: 0px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-top-right-radius: root.first ? 0px : 10px;
+        border-top-left-radius: root.first ? 10px : 0px;
+        background: Look.loop;
     }
 }
