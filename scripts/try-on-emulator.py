@@ -108,11 +108,13 @@ def media_id(name):
 
 
 def hand_over(name):
-    """Open a file with the app, as a file manager does."""
+    """Open a file with the app, as a file manager does; whether it opened."""
     uri = f"content://media/external/file/{media_id(name)}"
     adb("logcat", "-c")
     # As the shell user, who may read the file: Android ignores root's grants.
     shell(f"su shell am start -a android.intent.action.VIEW -t application/octet-stream -d {uri} --grant-read-uri-permission -n {APP}/.MainActivity")
+    # Android 8's media store has no name for files that aren't media.
+    return logged(f"opened ({re.escape(name)}|the file): ")
 
 
 def pinch():
@@ -179,8 +181,7 @@ def main():
     shot("1-start")
 
     for song in SONGS:
-        hand_over(song.name)
-        expect(f"opens {song.name} from another app", logged(f"opened {re.escape(song.name)}"))
+        expect(f"opens {song.name} from another app", hand_over(song.name))
     time.sleep(2)
     before = shot("2-opened")
     expect("shows the page", page_part(before) > 0.4)
@@ -226,8 +227,7 @@ def main():
     start()
     time.sleep(4)
     shot("8-again")
-    hand_over("oxiguitar-test-song.gp5")
-    expect("opens files after leaving with Back", logged(r"opened oxiguitar-test-song\.gp5"))
+    expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
 
     log = adb("logcat", "-d")
     (out / "logcat.txt").write_text(log)
