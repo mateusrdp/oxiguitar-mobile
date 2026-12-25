@@ -180,10 +180,11 @@ fn says_why_a_file_does_not_open() {
     assert!(why.starts_with("cut.gp5 can't be opened: "), "{why}");
 }
 
-/// Every file of the corpus in one of the app's formats opens. Files other
-/// programs wrote (scores.tar.gz's MuseScore ones, say) are left out.
+/// Every file of the corpus in one of the app's formats opens, and what plays
+/// it gets ready and sounds. Files other programs wrote (scores.tar.gz's
+/// MuseScore ones, say) are left out.
 #[test]
-fn every_corpus_file_opens() {
+fn every_corpus_file_opens_and_plays() {
     const READ: [&str; 9] = [
         "gp3", "gp4", "gp5", "gpx", "gp", "mid", "midi", "kar", "rmi",
     ];
@@ -196,8 +197,31 @@ fn every_corpus_file_opens() {
             return Ok(corpus::Outcome::NotTaken);
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let document = reader().read(&name, data)?;
-        document.score.check_structure()?;
+        let mut score = (*reader().read(&name, data)?.score).clone();
+        score.check_structure()?;
+        // Nylon strings are silent in these tests (`reader`).
+        for track in &mut score.tracks {
+            if track.instrument.midi_program == 24 {
+                track.instrument.midi_program = 25;
+            }
+        }
+        let ready = reader().prepare(&score)?;
+        let first = ready.timeline.notes.first().map(|n| n.start);
+        let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
+        control.set_schedule(Arc::new(ready.schedule));
+        control.set_sources(ready.sources);
+        if let Some(first) = first {
+            control.play(first, false);
+            // A song may fade in for a few bars.
+            let mut out = vec![0.0; RATE as usize * 2];
+            let sounds = (0..10).any(|_| {
+                engine.render(&mut out, 2, 0);
+                out.iter().any(|x| *x != 0.0)
+            });
+            if !sounds {
+                return Err("its first ten seconds are silent".into());
+            }
+        }
         Ok(corpus::Outcome::Passed)
     });
 }
