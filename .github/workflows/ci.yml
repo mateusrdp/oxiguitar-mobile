@@ -170,7 +170,7 @@ jobs:
           - { abi: arm64-v8a, target: aarch64-linux-android }
           - { abi: x86_64, target: x86_64-linux-android }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ env.MSRV }}
@@ -210,7 +210,7 @@ jobs:
           - { version: 8, image: "android-26;google_apis" }
           - { version: 16, image: "android-36;google_apis_ps16k" }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v7
         with:
           name: oxiguitar-debug-x86_64
