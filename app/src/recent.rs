@@ -68,6 +68,19 @@ impl Recent {
         &self.songs
     }
 
+    /// What the list calls each song: its title, or its file's name when
+    /// another song has the same title.
+    pub(crate) fn titles(&self) -> impl Iterator<Item = &str> {
+        self.songs.iter().map(|song| {
+            let same = self.songs.iter().filter(|s| s.title == song.title);
+            if same.count() > 1 {
+                song.name.as_str()
+            } else {
+                song.title.as_str()
+            }
+        })
+    }
+
     /// The file of a song, from its copy.
     pub(crate) fn file(&self, song: &Song) -> Option<File> {
         Some(File {
@@ -158,7 +171,7 @@ mod tests {
     }
 
     fn titles(recent: &Recent) -> Vec<&str> {
-        recent.songs().iter().map(|s| s.title.as_str()).collect()
+        recent.titles().collect()
     }
 
     #[test]
@@ -205,6 +218,17 @@ mod tests {
         // The same name, another song.
         recent.add(&file("a.gp", "3", None), "B").unwrap();
         assert_eq!(titles(&recent), ["B", "A2"]);
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn songs_with_one_title_go_by_their_files() {
+        let data = folder("titles");
+        let mut recent = Recent::new(&data, kept::load(&data));
+        recent.add(&file("a.gp", "1", None), "Song").unwrap();
+        recent.add(&file("b.gp", "2", None), "Song").unwrap();
+        recent.add(&file("c.gp", "3", None), "Other").unwrap();
+        assert_eq!(titles(&recent), ["Other", "b.gp", "a.gp"]);
         std::fs::remove_dir_all(data).unwrap();
     }
 

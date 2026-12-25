@@ -107,6 +107,10 @@ struct State {
     size: (f32, f32),
     /// What the view goes to when the newest engraving comes.
     place: Place,
+    /// How far down that was, as last drawn: while the view is still there,
+    /// the place is the one it was brought to, not the first bar of the line
+    /// that holds it now. So a layout and back again is the same place.
+    kept_y: f32,
     /// Counts what makes every tile useless: another scale, theme or page.
     drawing: u64,
     /// Pixels per point the tiles are drawn at.
@@ -211,6 +215,7 @@ pub(crate) fn window(
         hits: Hits::default(),
         size: (0.0, 0.0),
         place: Place::TOP,
+        kept_y: 0.0,
         drawing: 0,
         scale: 1.0,
         tiles: Vec::new(),
@@ -428,9 +433,7 @@ fn leave_song(state: &Shared, ui: &AppWindow) {
 }
 
 fn list_recent(s: &State, ui: &AppWindow) {
-    let titles: Vec<SharedString> = (s.recent.songs().iter())
-        .map(|song| song.title.as_str().into())
-        .collect();
+    let titles: Vec<SharedString> = s.recent.titles().map(SharedString::from).collect();
     ui.set_recent(ModelRc::new(VecModel::from(titles)));
 }
 
@@ -459,7 +462,8 @@ fn show_view(s: &State, ui: &AppWindow) {
 /// on its way, the place it is for stays.
 fn note_place(state: &Shared, ui: &AppWindow) {
     let mut s = state.borrow_mut();
-    if s.document.is_some() && s.is_made() && s.size.0 > 0.0 {
+    let moved = ui.get_view_y() != s.kept_y;
+    if s.document.is_some() && s.is_made() && s.size.0 > 0.0 && moved {
         let px = s.px(s.size.0) * ui.get_live();
         s.place = place::at(&s.hits, &s.sheets.rects, -ui.get_view_y() / px);
     }
@@ -548,6 +552,7 @@ fn draw(state: &Shared, ui: &AppWindow) {
     // These call `view-changed`, so the state has to be free.
     ui.set_view_x(x);
     ui.set_view_y(y);
+    state.borrow_mut().kept_y = y;
     ask_tiles(state, ui);
 }
 
@@ -666,12 +671,12 @@ mod tests {
 
             app.press("Pages");
             app.until("the pages are drawn", |ui| ui.get_pages() && is_drawn(ui));
-            assert!(bar_on_top() <= bar && bar_on_top() + 8 > bar);
+            assert_eq!(bar_on_top(), bar);
             app.press("Pages");
             app.until("the long sheet is back", |ui| {
                 !ui.get_pages() && is_drawn(ui)
             });
-            let bar = bar_on_top();
+            assert_eq!(bar_on_top(), bar);
             app.press("Tracks");
             app.press("Second");
             app.until("the other track is drawn", |ui| {
