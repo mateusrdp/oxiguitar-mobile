@@ -454,6 +454,8 @@ def pick(name):
         return True
     press('content-desc="Show roots"')
     press('text="Downloads"')
+    # In the picker for folders it is a folder of the phone's storage.
+    press('text="Download"')
     for _ in range(3):
         if press(wanted):
             return True
