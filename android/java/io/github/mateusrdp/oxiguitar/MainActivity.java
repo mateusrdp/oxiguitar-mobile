@@ -105,7 +105,7 @@ public class MainActivity extends NativeActivity {
     }
 
     private void read(Uri uri) {
-        String name = "document";
+        String name = "the file";
         try {
             name = name(uri, name);
             ByteArrayOutputStream all = new ByteArrayOutputStream();
@@ -123,6 +123,8 @@ public class MainActivity extends NativeActivity {
                 }
             }
             opened(name, all.toByteArray());
+        } catch (SecurityException e) {
+            failed("The app that has " + name + " doesn't let OxiGuitar read it.");
         } catch (IOException | RuntimeException e) {
             // Any provider's own exception may come here, from another app.
             failed(name + " can't be read: " + e.getMessage());

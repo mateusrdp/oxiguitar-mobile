@@ -8,8 +8,8 @@
 It installs the APK, opens a file of every format from another app, scrolls,
 pinches, turns the phone, picks a file, leaves with Back and comes back.
 Screenshots and the log go in OUT-DIR. The emulator needs an image that lets
-adb be root (`google_apis`, not `google_apis_playstore`): only root may hand
-the app a file the way another app does, and touch with two fingers.
+adb be root (`google_apis`, not `google_apis_playstore`): only root can touch
+with two fingers.
 """
 
 import re
@@ -101,7 +101,8 @@ def hand_over(name):
     """Open a file with the app, as a file manager does."""
     uri = f"content://media/external/file/{media_id(name)}"
     adb("logcat", "-c")
-    shell(f"am start -a android.intent.action.VIEW -t application/octet-stream -d {uri} --grant-read-uri-permission -n {APP}/.MainActivity")
+    # As the shell user, who may read the file: Android ignores root's grants.
+    shell(f"su shell am start -a android.intent.action.VIEW -t application/octet-stream -d {uri} --grant-read-uri-permission -n {APP}/.MainActivity")
 
 
 def pinch():
