@@ -364,12 +364,6 @@ def main():
     if pinch():
         time.sleep(3)
         zoomed = shot("4-pinched")
-        if changed(scrolled, zoomed) < 0.02:
-            # A slow emulator can give the app the whole pinch at once, as one
-            # move, which is no pinch.
-            pinch()
-            time.sleep(3)
-            zoomed = shot("4-pinched")
         expect("two fingers are not a tap", cursor(zoomed) is None)
         expect("zooms with a pinch", changed(scrolled, zoomed) > 0.02 and page_part(zoomed) > 0.4)
     else:
