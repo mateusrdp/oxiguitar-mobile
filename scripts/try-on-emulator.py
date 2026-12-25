@@ -295,7 +295,8 @@ def coming_back():
     expect("is where it was after leaving with Back", changed(left, shot("9-back")) < 0.01)
     shell("input keyevent HOME")
     time.sleep(3)
-    shell(f"am kill {APP}")
+    # As Android does when it needs the memory.
+    shell(f"kill -9 $(pidof {APP})")
     time.sleep(1)
     expect("Android can end it in the background", not running())
     start()
@@ -314,6 +315,21 @@ def coming_back():
     adb("logcat", "-c")
     tap(files.width / 2, bar(files)[0] + (8 + 1.5 * LINE) * density())
     expect("a picked file opens again from its place", logged("opened band.mid"))
+
+
+def pick(name):
+    """Pick a file in Android's picker, wherever the picker opened."""
+    wanted = f'text="{name}'
+    if press(wanted):
+        return True
+    press('content-desc="Show roots"')
+    press('text="Downloads"')
+    for _ in range(3):
+        if press(wanted):
+            return True
+        shell("input swipe 500 1600 500 600 300")
+        time.sleep(2)
+    return False
 
 
 def main():
@@ -368,8 +384,7 @@ def main():
     # The last line of the sheet opens the picker.
     tap(files.width / 2, bar(files)[1] - (1.5 * LINE + 8) * density(), 6)
     shot("8-picker")
-    picked = press('text="band.mid') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="band.mid'))
-    expect("opens a file from the picker", picked and logged("opened band.mid"))
+    expect("opens a file from the picker", pick("band.mid") and logged("opened band.mid"))
     time.sleep(2)
     shot("8-picked")
 
