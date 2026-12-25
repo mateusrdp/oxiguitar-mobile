@@ -568,6 +568,14 @@ def tablet_shot(name, width, height):
     return image.crop((round(left), round(top), round(image.width - left), round(image.height - top))).resize((width, height), Image.NEAREST)
 
 
+def moved(a, b):
+    """Whether anything below Android's clock differs, a cursor on the first
+    line of music too, which `changed` leaves out."""
+    page = (0, 64, a.width, a.height)
+    difference = ImageChops.difference(a.crop(page), b.crop(page)).convert("L")
+    return sum(difference.histogram()[32:]) > 0
+
+
 def tablets():
     """The sizes of 10.1 and 13 inch tablets, upright and turned."""
     for inches, width, height in (("10", 1600, 2560), ("13", 2048, 2732)):
@@ -593,9 +601,9 @@ def tablets():
                 tap(*scroll, 3)
                 first = tablet_shot(f"{name}-scrolls", *size)
                 time.sleep(1)
-                expect("scrolls by itself there", changed(first, tablet_shot("now", *size)) > 0)
+                expect("scrolls by itself there", moved(first, tablet_shot("now", *size)))
                 tap(*scroll)
-                expect("and stops", changed(tablet_shot("now", *size), tablet_shot("now", *size)) == 0)
+                expect("and stops", not moved(tablet_shot("now", *size), tablet_shot("now", *size)))
     shell("settings put system user_rotation 0")
     shell("wm size reset")
     shell("wm density reset")
