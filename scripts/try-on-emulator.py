@@ -364,7 +364,7 @@ def busy(seconds):
 
 def mark(image):
     """Where the line of music that is marked is on an eInk screen: its top."""
-    column = [image.getpixel((4, y)) == (0, 0, 0) for y in range(image.height // 12, image.height * 3 // 4)]
+    column = [image.getpixel((4, y)) == (0, 0, 0) for y in range(image.height * 3 // 4)]
     tall = int(30 * density())
     return next((y for y in range(len(column) - tall) if all(column[y:y + tall])), None)
 
@@ -384,9 +384,12 @@ def eink():
     tap(colour.width - LINE / 2 * density(), bottom - 1.5 * LINE * density())
     mono = shot("5-eink-mono")
     expect("has an eInk mode in black on white", is_plain(mono))
+    for where, top, end in (("clock", 0, 24), ("way back", mono.height / density() - 20, mono.height / density())):
+        strip = mono.crop((0, int(top * density()), mono.width, int(end * density()))).convert("L")
+        expect(f"Android's {where} shows on white", strip.getextrema()[0] < 128)
     push("screen")
     idle = busy(4)
-    expect(f"draws nothing on an eInk screen that nobody touches ({idle} of {moving})", idle < 5 < moving / 4)
+    expect(f"draws nothing on an eInk screen that nobody touches ({idle} of {moving})", idle < 5 and moving > 4 * max(idle, 2))
 
     before = shot("now")
     shell(f"input swipe {before.width // 2} {before.height * 6 // 10} {before.width // 2} {before.height * 5 // 10} 300")

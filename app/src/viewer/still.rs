@@ -15,9 +15,6 @@ use crate::canvas::Sheets;
 use crate::place;
 use crate::ui::{Paper, Tile};
 
-/// The room above a line of music at the top of the screen, in pixels.
-const ABOVE: f32 = 8.0;
-
 /// What an eInk screen needs besides the page itself.
 #[derive(Default)]
 pub(super) struct Still {
@@ -222,10 +219,11 @@ pub(super) fn turned(state: &Shared, ui: &AppWindow, by: (f32, f32)) {
             let step = (width * 0.8).copysign(by.0);
             ((x + step).clamp(-more, 0.0), y)
         } else {
+            // From a line's very top, so that it is the line the page is at.
             let lines: Vec<(f32, f32)> = (s.hits.systems.iter())
                 .map(|l| {
                     let sheet = s.sheets.rects.get(l.sheet).map_or(0.0, |r| r.y);
-                    ((sheet + l.top) * px - ABOVE, (sheet + l.bottom) * px)
+                    ((sheet + l.top) * px, (sheet + l.bottom) * px)
                 })
                 .collect();
             let on = if across { by.0 < 0.0 } else { by.1 < 0.0 };

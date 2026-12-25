@@ -65,6 +65,9 @@ pub struct System {
     /// The screen stays on, touched or not (`true`), or turns off when the
     /// system would have it so. Only while the app is in front.
     pub awake: Box<dyn Fn(bool)>,
+    /// What is behind the system's own bars is now light (`true`) or dark, as
+    /// it is at first, for the signs it draws there.
+    pub light: Box<dyn Fn(bool)>,
     /// Asks the user for a sound set, a folder (`true`) or a file, and copies
     /// it into an empty folder. It says so through [`adding`] and
     /// [`sounds_added`].
@@ -164,6 +167,7 @@ struct State {
     awake: Box<dyn Fn(bool)>,
     /// What `awake` was last told.
     kept_awake: bool,
+    light: Box<dyn Fn(bool)>,
     sound: Option<Sound>,
     player: Player,
     /// Where the page was last left for the cursor to be in sight, and the
@@ -332,6 +336,7 @@ pub(crate) fn window(
         sounding: system.sounding,
         awake: system.awake,
         kept_awake: false,
+        light: system.light,
         sound: None,
         player: Player::new(now),
         turned: None,
@@ -741,6 +746,8 @@ fn show_view(s: &State, ui: &AppWindow) {
         Ink::Colour => LookInk::Colour,
         Ink::Mono => LookInk::Mono,
     });
+    // Behind them is the bars' colour, which only an eInk page shares.
+    (s.light)(s.is_still() && !s.view.dark);
     ui.set_pages(s.view.pages);
     ui.set_dark(s.view.dark);
     ui.set_awake(s.view.awake);
@@ -1290,6 +1297,13 @@ mod tests {
                 first > tall * 0.6 && first < tall,
                 "one line stays: {first}"
             );
+            // The line at the top is the one a loop starts as.
+            app.press("Practice");
+            app.press("Loop");
+            let looped = app.ui.get_loop().row_data(0).unwrap();
+            assert!(looped.y >= first && looped.y < first + looped.height);
+            app.press("Loop");
+            app.press("Screen");
             app.until("the next screen is there", is_drawn);
             drag(-30.0);
             let second = -app.ui.get_view_y();
@@ -1407,13 +1421,18 @@ mod tests {
             let app = App::new(&data);
             app.until("the song is back", is_drawn);
             assert!(app.ui.global::<Look<'_>>().get_ink() == LookInk::Colour);
+            assert!(app.light.get(), "behind the system's bars");
             app.press("Screen");
             app.press("eInk");
             assert!(app.ui.global::<Look<'_>>().get_ink() == LookInk::Mono);
+            app.press("Dark page");
+            assert!(!app.light.get());
+            app.press("Dark page");
             // While it goes on: the cursor then moves by the frame again.
             app.press("Scroll");
             app.press("eInk");
             assert!(app.ui.global::<Look<'_>>().get_ink() == LookInk::Off);
+            assert!(!app.light.get());
             app.until("the page is drawn again", is_drawn);
             let start = app.ui.get_cursor();
             app.pass(0.5);
