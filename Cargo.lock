@@ -3027,7 +3027,16 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "chordparser",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
+]
+
+[[package]]
+name = "oxiguitar-formats"
+version = "0.5.3"
+source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v0.5.3#3dca1d323016242d950828effe4fe2b9b703bbec"
+dependencies = [
+ "oxiguitar-model 0.29.3",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3)",
 ]
 
 [[package]]
@@ -3035,8 +3044,8 @@ name = "oxiguitar-formats"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
 dependencies = [
- "oxiguitar-model",
- "oxiguitar-plugin",
+ "oxiguitar-model 1.0.0",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
  "quick-xml",
  "zip",
 ]
@@ -3046,17 +3055,17 @@ name = "oxiguitar-gp-plugin"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
 dependencies = [
- "oxiguitar-formats",
- "oxiguitar-plugin",
+ "oxiguitar-formats 1.0.0",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
 ]
 
 [[package]]
 name = "oxiguitar-gp3-plugin"
-version = "1.0.0"
-source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
+version = "0.5.3"
+source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v0.5.3#3dca1d323016242d950828effe4fe2b9b703bbec"
 dependencies = [
- "oxiguitar-formats",
- "oxiguitar-plugin",
+ "oxiguitar-formats 0.5.3",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3)",
 ]
 
 [[package]]
@@ -3064,8 +3073,8 @@ name = "oxiguitar-gp4-plugin"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
 dependencies = [
- "oxiguitar-formats",
- "oxiguitar-plugin",
+ "oxiguitar-formats 1.0.0",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
 ]
 
 [[package]]
@@ -3073,8 +3082,8 @@ name = "oxiguitar-gp5-plugin"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
 dependencies = [
- "oxiguitar-formats",
- "oxiguitar-plugin",
+ "oxiguitar-formats 1.0.0",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
 ]
 
 [[package]]
@@ -3082,8 +3091,8 @@ name = "oxiguitar-gpx-plugin"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
 dependencies = [
- "oxiguitar-formats",
- "oxiguitar-plugin",
+ "oxiguitar-formats 1.0.0",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
 ]
 
 [[package]]
@@ -3094,7 +3103,7 @@ dependencies = [
  "libc",
  "libloading",
  "object",
- "oxiguitar-plugin-api",
+ "oxiguitar-plugin-api 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
  "serde_json",
  "tar",
 ]
@@ -3105,7 +3114,7 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "oxiguitar-display",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
 ]
 
 [[package]]
@@ -3114,9 +3123,9 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-midi-file?tag=v1.0.0#1625454ebdd9c980804dcfa98f8ff17fcb74e731"
 dependencies = [
  "midly",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-play",
- "oxiguitar-plugin",
+ "oxiguitar-plugin 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
 ]
 
 [[package]]
@@ -3127,7 +3136,7 @@ dependencies = [
  "oxiguitar-edit",
  "oxiguitar-host",
  "oxiguitar-layout",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-render",
  "slint",
  "slint-build",
@@ -3136,10 +3145,18 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-model"
+version = "0.29.3"
+source = "git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3#a2cd616b8236292a3c921aaffa1fef2c41b65cf5"
+dependencies = [
+ "oxiguitar-plugin-api 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3)",
+]
+
+[[package]]
+name = "oxiguitar-model"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
- "oxiguitar-plugin-api",
+ "oxiguitar-plugin-api 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
 ]
 
 [[package]]
@@ -3147,9 +3164,18 @@ name = "oxiguitar-play"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
- "oxiguitar-model",
- "oxiguitar-plugin-api",
+ "oxiguitar-model 1.0.0",
+ "oxiguitar-plugin-api 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
  "rtrb",
+]
+
+[[package]]
+name = "oxiguitar-plugin"
+version = "3.3.0"
+source = "git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3#a2cd616b8236292a3c921aaffa1fef2c41b65cf5"
+dependencies = [
+ "oxiguitar-plugin-api 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3)",
+ "serde_json",
 ]
 
 [[package]]
@@ -3157,7 +3183,18 @@ name = "oxiguitar-plugin"
 version = "3.3.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
- "oxiguitar-plugin-api",
+ "oxiguitar-plugin-api 3.3.0 (git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0)",
+ "serde_json",
+]
+
+[[package]]
+name = "oxiguitar-plugin-api"
+version = "3.3.0"
+source = "git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.3#a2cd616b8236292a3c921aaffa1fef2c41b65cf5"
+dependencies = [
+ "miniz_oxide 0.8.9",
+ "postcard",
+ "serde",
  "serde_json",
 ]
 
@@ -5605,7 +5642,7 @@ dependencies = [
  "memchr",
  "nix",
  "typed-path",
- "windows-sys 0.101.0",
+ "windows-sys 0.61.2",
  "zeroize",
 ]
 
