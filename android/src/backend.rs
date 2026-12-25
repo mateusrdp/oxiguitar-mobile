@@ -297,6 +297,13 @@ impl AndroidWindow {
             MotionAction::Cancel => (TouchPhase::Cancelled, false),
             _ => return,
         };
+        eprintln!(
+            "PROBE {:?} {:?}",
+            m.action(),
+            m.pointers()
+                .map(|p| (p.pointer_id(), p.x(), p.y(), p.history().count()))
+                .collect::<Vec<_>>()
+        );
         // Android gives the moves since the last frame as one, with the ones
         // before it as its history. A pinch needs them: Slint sees one only
         // from its second move on, and a slow phone may give it all at once.
