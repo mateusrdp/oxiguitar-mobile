@@ -259,16 +259,16 @@ def coming_back():
 
     # The picked file is the first of the list. The one after it was handed
     # over, and is gone since.
-    shell(f"rm {DOWNLOADS}/eight-tracks.gp")
+    shell(f"rm {DOWNLOADS}/long-song.gp")
     push("files")
     files = shot("9-files")
     adb("logcat", "-c")
     tap(files.width / 2, bar(files)[0] + (8 + 1.5 * LINE) * density())
-    expect("a recent file opens although it is gone", logged(r"opened (eight-tracks.gp|the file): 8 tracks"))
+    expect("a recent file opens although it is gone", logged(r"opened (long-song.gp|the file): 1 tracks, 32 bars"))
     push("files")
     adb("logcat", "-c")
     tap(files.width / 2, bar(files)[0] + (8 + 1.5 * LINE) * density())
-    expect("a picked file opens again from its place", logged("opened long-song.gp"))
+    expect("a picked file opens again from its place", logged("opened band.mid"))
 
 
 def main():
