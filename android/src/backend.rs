@@ -318,8 +318,8 @@ impl AndroidWindow {
         // from its second move on, and a slow phone may give it all at once.
         // One finger's last place is enough to scroll.
         if m.pointer_count() > 1 && matches!(phase, TouchPhase::Moved) {
-            let mut fingers: Vec<_> = m
-                .pointers()
+            let pointers: Vec<_> = m.pointers().collect();
+            let mut fingers: Vec<_> = (pointers.iter())
                 .map(|p| (p.pointer_id(), p.history()))
                 .collect();
             let mut more = true;
