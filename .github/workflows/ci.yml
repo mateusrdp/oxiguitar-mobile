@@ -207,8 +207,14 @@ jobs:
       matrix:
         include:
           # The oldest the app is for, and the newest, with 16 KB pages.
-          - { version: 8, image: "android-26;google_apis" }
-          - { version: 16, image: "android-36;google_apis_ps16k" }
+          - { version: 16-0, image: "android-36;google_apis_ps16k" }
+          - { version: 16-1, image: "android-36;google_apis_ps16k" }
+          - { version: 16-2, image: "android-36;google_apis_ps16k" }
+          - { version: 16-3, image: "android-36;google_apis_ps16k" }
+          - { version: 16-4, image: "android-36;google_apis_ps16k" }
+          - { version: 16-5, image: "android-36;google_apis_ps16k" }
+          - { version: 16-6, image: "android-36;google_apis_ps16k" }
+          - { version: 16-7, image: "android-36;google_apis_ps16k" }
     steps:
       - uses: actions/checkout@v5
       - uses: actions/download-artifact@v7
