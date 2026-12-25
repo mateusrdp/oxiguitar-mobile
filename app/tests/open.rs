@@ -1,14 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
-//! Files opened through the real plugin files, built for this computer the
+//! Files opened and played through the real plugin files, built for this computer the
 //! way the APK's are.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
-use oxiguitar_mobile::Reader;
+use oxiguitar_mobile::{RATE, Reader};
+use oxiguitar_play::TrackMix;
 
 #[path = "../../tests/support/corpus.rs"]
 mod corpus;
@@ -21,6 +22,13 @@ fn reader() -> &'static Reader {
     static READER: OnceLock<Reader> = OnceLock::new();
     READER.get_or_init(|| {
         let data = Path::new(env!("CARGO_TARGET_TMPDIR")).join("app");
+        let sounds = data.join("soundfonts");
+        std::fs::create_dir_all(&sounds).expect("a folder for the sound set");
+        std::fs::copy(
+            root().join("assets/soundfonts/TimGM6mb.sf2"),
+            sounds.join("TimGM6mb.sf2"),
+        )
+        .expect("the sound set the APK carries");
         let packed = Command::new("python3")
             .arg(root().join("scripts/pack-plugins.py"))
             .args(["--debug", "--out"])
@@ -80,6 +88,35 @@ fn opens_guitar_pro_7_and_8() {
 #[test]
 fn opens_midi_files() {
     opens("mid");
+}
+
+/// Every track of a guitar, a bass and drums sounds with the MIDI plugin and
+/// the sound set the APK carries, alone.
+#[test]
+fn plays_every_track_with_the_sounds_the_app_comes_with() {
+    let bytes = std::fs::read(root().join("fixtures/band.mid")).unwrap();
+    let score = reader().read("band.mid", &bytes).unwrap().score;
+    for track in 0..score.tracks.len() {
+        let mut alone = (*score).clone();
+        alone.tracks[track].mix.solo = true;
+        let ready = reader().prepare(&alone).expect("it is ready");
+        assert!(ready.silent.is_empty(), "{:?}", ready.silent);
+        let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
+        control.set_schedule(Arc::new(ready.schedule));
+        control.set_sources(ready.sources);
+        for (t, track) in alone.tracks.iter().enumerate() {
+            let mix = TrackMix {
+                solo: track.mix.solo,
+                ..TrackMix::default()
+            };
+            control.set_mix(t, mix);
+        }
+        control.play(0.0, false);
+        let mut out = vec![0.0; RATE as usize * 2];
+        engine.render(&mut out, 2, 0);
+        let loudest = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        assert!(loudest > 0.01, "track {track} is silent: {loudest}");
+    }
 }
 
 #[test]

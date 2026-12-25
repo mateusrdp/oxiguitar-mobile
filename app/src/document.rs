@@ -8,8 +8,10 @@ use std::sync::{Arc, OnceLock};
 
 use oxiguitar_host::{Core, Folders, Level, NO_DISPLAY, OpenError, Plugins};
 use oxiguitar_model::Score;
+use oxiguitar_play::{Schedule, Timeline, plugin_source};
 
 use crate::kept;
+use crate::sound::{CAPACITY, Prepared, RATE};
 
 /// An open file.
 #[derive(Clone, Debug)]
@@ -90,6 +92,25 @@ impl Reader {
         Ok(Document {
             name: name.to_owned(),
             score: Arc::new(score),
+        })
+    }
+}
+
+impl Reader {
+    /// Gets the instruments for a score ready to play, with the plugins that
+    /// play. The error is a sentence for the user.
+    pub fn prepare(&self, score: &Score) -> Result<Prepared, String> {
+        let mut timeline = Timeline::new(score);
+        // As the plugins that play notes their own way play them.
+        plugin_source::perform(&self.0, score, &mut timeline);
+        let plan = plugin_source::plan(&self.0, score);
+        let ready = plugin_source::prepare(&self.0, score, &plan, RATE, CAPACITY)?;
+        let schedule = Schedule::new(&timeline, &ready.routes, ready.count);
+        Ok(Prepared {
+            sources: ready.sources,
+            timeline,
+            schedule,
+            silent: ready.silent,
         })
     }
 }

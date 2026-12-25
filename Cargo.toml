@@ -25,12 +25,14 @@ oxiguitar-layout = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0
 oxiguitar-render = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
 oxiguitar-edit = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
 oxiguitar-host = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0" }
+oxiguitar-play = { git = "https://github.com/mateusrdp/oxiguitar", tag = "v1.0.0", features = ["host"] }
 # The released plugins the APK carries, each at its own tag.
 oxiguitar-gp3-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
 oxiguitar-gp4-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
 oxiguitar-gp5-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
 oxiguitar-gpx-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
 oxiguitar-gp-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
+oxiguitar-midi-plugin = { git = "https://github.com/mateusrdp/oxiguitar-midi", tag = "v1.0.0" }
 oxiguitar-midi-file-plugin = { git = "https://github.com/mateusrdp/oxiguitar-midi-file", tag = "v1.0.0" }
 # An exact version: `android` draws through crates internal to Slint, which
 # have to be the same release. The core uses the same one.

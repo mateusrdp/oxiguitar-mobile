@@ -25,4 +25,9 @@ button there too.
 | The layout, the zoom and the dark page are remembered | `the_look_of_the_page_is_remembered`, `the_dark_page_and_the_layout_stay_for_the_next_time`, `a_damaged_settings_file_is_left_alone` |
 | Every button and list can be put away; Back closes a list | `everything_over_the_page_can_be_put_away` |
 | The last eight songs in a list, by title, each opening where it was left: as its file now is or, when that is gone, from the app's own copy | `recent_songs_open_from_their_copies_where_they_were_left`, `a_recent_file_is_read_again_or_opens_from_its_copy`, `a_file_is_known_by_its_address_or_by_what_is_in_it`, `only_a_few_songs_are_remembered`, `a_song_without_a_title_goes_by_its_file` |
+| Plays with nothing added: every instrument and the drums, with the MIDI plugin and a sound set the app comes with | `plays_every_track_with_the_sounds_the_app_comes_with`, `a_song_is_made_ready_once_and_the_output_opens_for_it` |
+| Play and pause from one button. The cursor follows the audio clock: it shows the beat that is heard | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_line_moves_with_the_time_between_columns`, `the_beat_heard_is_boxed_across_its_system`, `the_song_ends_and_plays_again_from_its_start` |
+| A tap on the page moves there, playing or not | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_cursor_waits_for_the_sound_after_a_jump` |
+| The page turns with the music, unless the user looks elsewhere | `the_page_turns_with_the_music_unless_the_user_looks_elsewhere`, `the_page_turns_only_near_an_edge` |
+| The output is open only while something sounds, and stops when the app is left | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
 | Coming back, also after the system ended the app, shows the same song, track and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |

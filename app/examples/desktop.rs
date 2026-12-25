@@ -5,13 +5,38 @@
 //!
 //! ```sh
 //! python3 scripts/pack-plugins.py --out target/desktop/plugins
+//! cp -r assets/soundfonts target/desktop/
 //! cargo run -p oxiguitar-mobile --features desktop --example desktop -- target/desktop SONG
 //! ```
 
+use std::any::Any;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::time::Duration;
 
-use oxiguitar_mobile::{File, System, opened, run};
+use oxiguitar_mobile::{File, Fill, Lost, RATE, System, opened, run};
+
+/// An output that nobody hears: the app's sound is the phone's to open, and
+/// this only has to move the cursor.
+fn silence(mut fill: Fill, _: Lost) -> Result<Box<dyn Any>, String> {
+    struct Stop(Arc<AtomicBool>);
+    impl Drop for Stop {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::Relaxed);
+        }
+    }
+    let stop = Arc::new(AtomicBool::new(false));
+    let stopped = stop.clone();
+    std::thread::spawn(move || {
+        let mut out = [0.0; RATE as usize / 100 * 2];
+        while !stopped.load(Ordering::Relaxed) {
+            fill(&mut out, 0);
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    });
+    Ok(Box::new(Stop(stop)))
+}
 
 fn main() {
     let mut args = std::env::args_os().skip(1).map(PathBuf::from);
@@ -39,6 +64,7 @@ fn main() {
         covered: Box::new(|_| {}),
         read: Arc::new(|address| std::fs::read(address).ok()),
         forget: Box::new(|_| {}),
+        output: Arc::new(silence),
     })
     .expect("the window runs");
 }

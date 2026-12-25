@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
-//! The entry point, the plugins that come in the APK, and the calls between
+//! The entry point, the files that come in the APK, and the calls between
 //! here and `MainActivity.java`.
 
 use std::ffi::CString;
@@ -31,7 +31,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
     let data = app
         .internal_data_path()
         .ok_or("Android gave no data folder")?;
-    copy_plugins(&app, &data).map_err(|e| format!("the plugins can't be copied: {e}"))?;
+    copy_assets(&app, &data).map_err(|e| format!("the APK's files can't be copied: {e}"))?;
     let (back, reader, forgetter) = (app.clone(), app.clone(), app.clone());
     Ok(System {
         cache: data.with_file_name("cache"),
@@ -40,34 +40,40 @@ fn system(app: AndroidApp) -> Result<System, String> {
         covered: Box::new(move |over| over_page(&back, over)),
         read: Arc::new(move |address| read(&reader, address)),
         forget: Box::new(move |address| forget(&forgetter, address)),
+        output: Arc::new(crate::audio::open),
     })
 }
 
-/// Copies the APK's plugins into the app's folder, where the host looks for
-/// them, when they aren't the ones already there: the build puts a digest of
-/// them all beside them. The digest is written last, so a copy that was cut
-/// short is made again.
-fn copy_plugins(app: &AndroidApp, data: &Path) -> std::io::Result<()> {
+/// Copies the APK's plugins and its sound set into the app's folder, where the
+/// host and the MIDI plugin look for them, when they aren't the ones already
+/// there: the build puts a digest of them all beside them. The digest is
+/// written last, so a copy that was cut short is made again.
+fn copy_assets(app: &AndroidApp, data: &Path) -> std::io::Result<()> {
     let assets = app.asset_manager();
     let mut digest = String::new();
     assets
-        .open(c"plugins.sha256")
+        .open(c"digest")
         .ok_or(std::io::ErrorKind::NotFound)?
         .read_to_string(&mut digest)?;
-    let kept = data.join("plugins.sha256");
+    let kept = data.join("digest");
     if std::fs::read_to_string(&kept).is_ok_and(|k| k == digest) {
         return Ok(());
     }
-    let to = data.join("plugins");
-    match std::fs::remove_dir_all(&to) {
+    // A plugin that an update leaves out must go. The user's sound sets are
+    // beside the APK's, and stay.
+    match std::fs::remove_dir_all(data.join("plugins")) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
-        _ => std::fs::create_dir_all(&to)?,
+        _ => {}
     }
-    for name in assets.open_dir(c"plugins").into_iter().flatten() {
-        let path = CString::new([b"plugins/", name.to_bytes()].concat())?;
-        if let Some(mut from) = assets.open(&path) {
-            let mut file = std::fs::File::create(to.join(&*name.to_string_lossy()))?;
-            std::io::copy(&mut from, &mut file)?;
+    for folder in [c"plugins", c"soundfonts"] {
+        let to = data.join(&*folder.to_string_lossy());
+        std::fs::create_dir_all(&to)?;
+        for name in assets.open_dir(folder).into_iter().flatten() {
+            let path = CString::new([folder.to_bytes(), b"/", name.to_bytes()].concat())?;
+            if let Some(mut from) = assets.open(&path) {
+                let mut file = std::fs::File::create(to.join(&*name.to_string_lossy()))?;
+                std::io::copy(&mut from, &mut file)?;
+            }
         }
     }
     std::fs::write(kept, digest)

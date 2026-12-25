@@ -8,17 +8,21 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::Path;
 use std::rc::Rc;
 use std::sync::mpsc::{Sender, channel};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use oxiguitar_model::{Bar, Beat, Duration as Length, MasterBar, Note, NoteValue};
 use oxiguitar_model::{Score, Staff, Track, Voice};
+use oxiguitar_play::engine::Buffers;
+use oxiguitar_play::realtime::{PitchPoint, RtEvent, RtEventKind};
+use oxiguitar_play::{Route, Schedule, Slot, Source, Sources, Timeline};
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
 use crate::document::Document;
 use crate::kept;
 use crate::recent::File;
+use crate::sound::{CAPACITY, Fill, Lost, Output, Prepare, Prepared, RATE};
 use crate::ui::AppWindow;
 use crate::viewer::{System, opened, window};
 
@@ -53,11 +57,13 @@ pub(crate) struct App {
     pub(crate) ui: AppWindow,
     /// What the app last said of [`System::covered`].
     pub(crate) covered: Rc<Cell<bool>>,
+    pub(crate) speaker: Speaker,
 }
 
 impl App {
     pub(crate) fn new(data: &Path) -> App {
         let covered = Rc::new(Cell::new(false));
+        let speaker = Speaker::default();
         let system = System {
             data: data.to_owned(),
             cache: data.join("cache"),
@@ -68,12 +74,17 @@ impl App {
             }),
             read: Arc::new(|address| (address == "there").then(|| b"changed since".to_vec())),
             forget: Box::new(|_| {}),
+            output: speaker.output(),
         };
         let parse = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
-        let ui = window(system, kept::load(data), parse).unwrap();
+        let ui = window(system, kept::load(data), parse, Box::new(prepare)).unwrap();
         ui.window().set_size(PhysicalSize::new(411, 860));
         ui.show().unwrap();
-        App { ui, covered }
+        App {
+            ui,
+            covered,
+            speaker,
+        }
     }
 
     /// Opens [`song`] under a name, and waits for it.
@@ -152,4 +163,114 @@ pub(crate) fn song(name: &str) -> Document {
             ..Score::new()
         }),
     }
+}
+
+/// An output that plays only when a test tells it to.
+#[derive(Clone, Default)]
+pub(crate) struct Speaker(Arc<(Mutex<Wires>, Condvar)>);
+
+#[derive(Default)]
+struct Wires {
+    open: Option<(Fill, Lost)>,
+    /// How many times it was opened.
+    opened: usize,
+}
+
+impl Speaker {
+    pub(crate) fn output(&self) -> Output {
+        /// Closes the speaker when the app lets go of it.
+        struct Stream(Speaker);
+        impl Drop for Stream {
+            fn drop(&mut self) {
+                self.0.change(|w| w.open = None);
+            }
+        }
+        let speaker = self.clone();
+        Arc::new(move |fill, lost| {
+            speaker.change(|w| {
+                w.open = Some((fill, lost));
+                w.opened += 1;
+            });
+            Ok(Box::new(Stream(speaker.clone())))
+        })
+    }
+
+    fn change(&self, f: impl FnOnce(&mut Wires)) {
+        f(&mut self.0.0.lock().unwrap());
+        self.0.1.notify_all();
+    }
+
+    fn until(&self, holds: impl Fn(&Wires) -> bool) {
+        let wires = self.0.0.lock().unwrap();
+        let waited = (self.0.1).wait_timeout_while(wires, Duration::from_secs(60), |w| !holds(w));
+        assert!(!waited.unwrap().1.timed_out(), "the output never changed");
+    }
+
+    pub(crate) fn until_open(&self, open: bool) {
+        self.until(|w| w.open.is_some() == open);
+    }
+
+    pub(crate) fn until_opened(&self, times: usize) {
+        self.until(|w| w.opened == times && w.open.is_some());
+    }
+
+    pub(crate) fn is_open(&self) -> bool {
+        self.0.0.lock().unwrap().open.is_some()
+    }
+
+    /// Plays this many seconds, 10 ms at a time, and says how loud the
+    /// loudest frame was.
+    pub(crate) fn play(&self, seconds: f64) -> f32 {
+        let mut out = [0.0; RATE as usize / 100 * 2];
+        let mut loudest = 0.0f32;
+        for _ in 0..(seconds * 100.0).round() as usize {
+            let mut wires = self.0.0.lock().unwrap();
+            let (fill, _) = wires.open.as_mut().expect("the output is open");
+            fill(&mut out, 0);
+            loudest = out.iter().fold(loudest, |a, b| a.max(b.abs()));
+        }
+        loudest
+    }
+
+    /// The output stops by itself.
+    pub(crate) fn unplug(&self) {
+        let wires = self.0.0.lock().unwrap();
+        let (_, lost) = wires.open.as_ref().expect("the output is open");
+        lost();
+    }
+}
+
+/// Instruments for [`song`] without a plugin: each note is a click on its
+/// first frame.
+pub(crate) fn prepare() -> Prepare {
+    struct Clicks;
+    impl Source for Clicks {
+        fn render(
+            &mut self,
+            events: &[RtEvent],
+            _: &[PitchPoint],
+            _: f64,
+            _: f64,
+            _: bool,
+            out: &mut Buffers,
+        ) {
+            let struck = events.iter().any(|e| e.kind == RtEventKind::NOTE_ON);
+            if let Some((left, _)) = out.track(0)
+                && struck
+                && let Some(first) = left.first_mut()
+            {
+                *first = 0.5;
+            }
+        }
+    }
+    Box::new(|score| {
+        let timeline = Timeline::new(score);
+        let routes = vec![Some(Route { source: 0, slot: 0 }); score.tracks.len() * 2];
+        Ok(Prepared {
+            sources: Sources::new(vec![Slot::new(Box::new(Clicks), vec![0], CAPACITY)]),
+            schedule: Schedule::new(&timeline, &routes, 1),
+            timeline,
+            silent: Vec::new(),
+        })
+    })
 }

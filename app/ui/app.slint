@@ -20,6 +20,17 @@ export struct Paper {
     height: length,
 }
 
+// Where the sound is, in the same pixels: a line through its line of music,
+// and the beat being heard.
+export struct Cursor {
+    shown: bool,
+    x: length,
+    top: length,
+    height: length,
+    beat-x: length,
+    beat-width: length,
+}
+
 // What is open over the page.
 export enum Panel { none, files, tracks }
 
@@ -54,6 +65,10 @@ export component AppWindow inherits Window {
     in property <bool> pages;
     in property <bool> dark;
 
+    // Whether it plays, or is about to.
+    in property <bool> playing;
+    in property <Cursor> cursor;
+
     // Whether the bar is there; without it the page has the whole screen.
     in-out property <bool> bar: true;
     in-out property <Panel> panel: Panel.none;
@@ -66,12 +81,19 @@ export component AppWindow inherits Window {
     callback choose-track(int);
     callback switch-pages();
     callback switch-dark();
-    callback bar-changed();
+    callback play();
+    // A point of the page was tapped, in the pixels of `cursor` and `live`.
+    callback tapped(length, length);
+    // The screen can show another frame while it plays.
+    callback frame();
     // A panel came or went: the system's Back closes one that is there.
     callback covered(bool);
 
-    changed bar => { root.bar-changed(); }
     changed panel => { root.covered(self.panel != Panel.none); }
+
+    // Moves with every frame the screen shows, and only while it plays.
+    property <duration> tick: root.playing ? animation-tick() : 0ms;
+    changed tick => { root.frame(); }
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
     // right of a wide one, whose height is worth more.
@@ -125,6 +147,12 @@ export component AppWindow inherits Window {
                     changed width => { root.resized(); }
                     changed height => { root.resized(); }
 
+                    TouchArea {
+                        clicked => {
+                            root.tapped(self.mouse-x - page.left, self.mouse-y);
+                        }
+                    }
+
                     for p in root.papers: Rectangle {
                         x: page.left;
                         y: p.y * root.live;
@@ -141,6 +169,22 @@ export component AppWindow inherits Window {
                         width: t.size * root.live;
                         height: t.size * root.live;
                         source: t.image;
+                    }
+
+                    if root.cursor.shown: Rectangle {
+                        x: page.left + root.cursor.beat-x * root.live;
+                        y: root.cursor.top * root.live;
+                        width: root.cursor.beat-width * root.live;
+                        height: root.cursor.height * root.live;
+                        border-radius: 2px;
+                        background: Look.cursor.with-alpha(0.15);
+                    }
+                    if root.cursor.shown: Rectangle {
+                        x: page.left + root.cursor.x * root.live - 1px;
+                        y: root.cursor.top * root.live;
+                        width: 2px;
+                        height: root.cursor.height * root.live;
+                        background: Look.cursor;
                     }
                 }
             }
@@ -170,8 +214,9 @@ export component AppWindow inherits Window {
 
         // Without the bar: what brings it back, faint over the page.
         if root.has-document && !root.bar: IconButton {
-            x: parent.width - self.width - 4px;
-            y: parent.height - self.height - 4px;
+            // Where the one that hid it was.
+            x: root.wide ? parent.width - self.width : 0px;
+            y: root.wide ? 0px : parent.height - self.height;
             background: #2b2c30a0;
             icon: root.wide ? Icons.left : Icons.up;
             label: "Show the buttons";
@@ -179,7 +224,7 @@ export component AppWindow inherits Window {
         }
 
         if root.has-document && root.bar: Rectangle {
-            property <int> count: 5;
+            property <int> count: 6;
             // Every button takes the same part of the bar.
             property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (self.count - 1);
             property <length> step-y: root.wide ? (self.height - Look.touch) / (self.count - 1) : 0px;
@@ -193,44 +238,52 @@ export component AppWindow inherits Window {
             IconButton {
                 x: 0px;
                 y: 0px;
-                icon: Icons.folder;
-                label: "Files";
-                on: root.panel == Panel.files;
-                clicked => { root.panel = root.panel == Panel.files ? Panel.none : Panel.files; }
-            }
-            IconButton {
-                x: 1 * parent.step-x;
-                y: 1 * parent.step-y;
-                icon: Icons.tracks;
-                label: "Tracks";
-                on: root.panel == Panel.tracks;
-                clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
-            }
-            IconButton {
-                x: 2 * parent.step-x;
-                y: 2 * parent.step-y;
-                icon: Icons.page;
-                label: "Pages";
-                on: root.pages;
-                clicked => { root.switch-pages(); }
-            }
-            IconButton {
-                x: 3 * parent.step-x;
-                y: 3 * parent.step-y;
-                icon: Icons.moon;
-                label: "Dark page";
-                on: root.dark;
-                clicked => { root.switch-dark(); }
-            }
-            IconButton {
-                x: 4 * parent.step-x;
-                y: 4 * parent.step-y;
                 icon: root.wide ? Icons.right : Icons.down;
                 label: "Hide the buttons";
                 clicked => {
                     root.panel = Panel.none;
                     root.bar = false;
                 }
+            }
+            IconButton {
+                x: 1 * parent.step-x;
+                y: 1 * parent.step-y;
+                icon: Icons.folder;
+                label: "Files";
+                on: root.panel == Panel.files;
+                clicked => { root.panel = root.panel == Panel.files ? Panel.none : Panel.files; }
+            }
+            IconButton {
+                x: 2 * parent.step-x;
+                y: 2 * parent.step-y;
+                icon: Icons.tracks;
+                label: "Tracks";
+                on: root.panel == Panel.tracks;
+                clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
+            }
+            IconButton {
+                x: 3 * parent.step-x;
+                y: 3 * parent.step-y;
+                icon: Icons.page;
+                label: "Pages";
+                on: root.pages;
+                clicked => { root.switch-pages(); }
+            }
+            IconButton {
+                x: 4 * parent.step-x;
+                y: 4 * parent.step-y;
+                icon: Icons.moon;
+                label: "Dark page";
+                on: root.dark;
+                clicked => { root.switch-dark(); }
+            }
+            IconButton {
+                x: 5 * parent.step-x;
+                y: 5 * parent.step-y;
+                icon: root.playing ? Icons.pause : Icons.play;
+                filled: !root.playing;
+                label: root.playing ? "Pause" : "Play";
+                clicked => { root.play(); }
             }
         }
 

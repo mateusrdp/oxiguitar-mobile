@@ -1,7 +1,7 @@
 # oxiguitar-mobile
 
-OxiGuitar for Android, and later for iOS: a viewer for Guitar Pro and MIDI
-files. A basic player and an editor come next.
+OxiGuitar for Android, and later for iOS: a viewer and a basic player for
+Guitar Pro and MIDI files. An editor comes next.
 
 Part of [OxiGuitar](https://github.com/mateusrdp/oxiguitar), a free, open-source
 guitar tablature and score viewer, editor and player for Windows, macOS and
@@ -30,6 +30,7 @@ The same window opens on a Linux desktop (X11), to try changes without a phone:
 
 ```sh
 python3 scripts/pack-plugins.py --out target/desktop/plugins
+cp -r assets/soundfonts target/desktop/
 cargo run --release -p oxiguitar-mobile --features desktop --example desktop -- target/desktop SONG
 ```
 
@@ -38,6 +39,7 @@ cargo run --release -p oxiguitar-mobile --features desktop --example desktop -- 
 | `app` | The program, the same on every system |
 | `android` | What Android needs around it |
 | `plugins` | OxiGuitar's released plugins, built as libraries for the APK |
+| `assets` | The sound set the app comes with, and its licence |
 
 ## Testing
 
@@ -49,6 +51,9 @@ python3 scripts/test-all.py
 
 ## Licence
 
-GPL-3.0-or-later. See LICENSE.
+GPL-3.0-or-later. See LICENSE. The sound set the app comes with, TimGM6mb, is a
+file of its own under the GPL, version 2 only: see
+[assets/soundfonts](assets/soundfonts/README.md).
+
 Contributions are welcome under the same terms; see
 [CONTRIBUTING.md](CONTRIBUTING.md).
