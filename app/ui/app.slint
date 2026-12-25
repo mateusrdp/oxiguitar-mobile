@@ -1,0 +1,156 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+import { Button } from "std-widgets.slint";
+
+// One tile of the page, in logical pixels at the zoom it was drawn for.
+export struct Tile {
+    x: length,
+    y: length,
+    size: length,
+    image: image,
+}
+
+export component AppWindow inherits Window {
+    title: "OxiGuitar";
+    background: #202124;
+    preferred-width: 411px;
+    preferred-height: 860px;
+
+    in property <bool> has-document;
+    in property <string> document;
+    // One sentence over the page, until it is tapped or replaced.
+    in-out property <string> message;
+
+    in property <[Tile]> tiles;
+    in property <length> canvas-width;
+    in property <length> canvas-height;
+    // The zoom on top of the tiles' own: 1 but for a pinch under way, and
+    // until the page engraved at the new zoom replaces the old one.
+    in-out property <float> live: 1;
+    in-out property <length> view-x <=> page.content-x;
+    in-out property <length> view-y <=> page.content-y;
+    out property <length> view-width: page.width;
+    out property <length> view-height: page.height;
+
+    callback open();
+    callback view-changed();
+    callback resized();
+    callback pinched();
+
+    VerticalLayout {
+        padding-top: root.safe-area-insets.top;
+        padding-bottom: root.safe-area-insets.bottom;
+        padding-left: root.safe-area-insets.left;
+        padding-right: root.safe-area-insets.right;
+
+        if root.has-document: HorizontalLayout {
+            height: 56px;
+            padding: 8px;
+            padding-left: 16px;
+            spacing: 8px;
+            Text {
+                text: root.document;
+                color: white;
+                font-size: 18px;
+                vertical-alignment: center;
+                overflow: elide;
+                horizontal-stretch: 1;
+            }
+            Button {
+                text: "Open";
+                clicked => { root.open(); }
+            }
+        }
+
+        Rectangle {
+            clip: true;
+
+            pinch := ScaleRotateGestureHandler {
+                property <length> start-x;
+                property <length> start-y;
+                property <length> at-x;
+                property <length> at-y;
+                property <float> from: 1;
+
+                started => {
+                    self.from = root.live;
+                    self.start-x = page.content-x;
+                    self.start-y = page.content-y;
+                    self.at-x = self.center.x;
+                    self.at-y = self.center.y;
+                }
+                updated => {
+                    root.live = self.from * self.scale;
+                    // What was under the fingers stays under them.
+                    page.content-x = self.center.x - (self.at-x - self.start-x) * self.scale;
+                    page.content-y = self.center.y - (self.at-y - self.start-y) * self.scale;
+                }
+                ended => { root.pinched(); }
+
+                page := Flickable {
+                    content-width: max(self.width, root.canvas-width * root.live);
+                    content-height: max(self.height, root.canvas-height * root.live);
+                    changed content-x => { root.view-changed(); }
+                    changed content-y => { root.view-changed(); }
+                    changed width => { root.resized(); }
+                    changed height => { root.resized(); }
+
+                    for t in root.tiles: Image {
+                        x: t.x * root.live;
+                        y: t.y * root.live;
+                        width: t.size * root.live;
+                        height: t.size * root.live;
+                        source: t.image;
+                    }
+                }
+            }
+
+            if !root.has-document: VerticalLayout {
+                alignment: center;
+                spacing: 24px;
+                padding: 32px;
+                Text {
+                    text: "OxiGuitar";
+                    color: white;
+                    font-size: 32px;
+                    horizontal-alignment: center;
+                }
+                Text {
+                    text: "Guitar Pro and MIDI files";
+                    color: #bdc1c6;
+                    font-size: 16px;
+                    horizontal-alignment: center;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: center;
+                    Button {
+                        text: "Open a file";
+                        clicked => { root.open(); }
+                    }
+                }
+            }
+
+            if root.message != "": Rectangle {
+                x: 16px;
+                y: parent.height - self.height - 16px;
+                width: parent.width - 32px;
+                height: words.preferred-height + 24px;
+                background: #3c4043;
+                border-radius: 8px;
+                words := Text {
+                    x: 16px;
+                    width: parent.width - 32px;
+                    text: root.message;
+                    color: white;
+                    font-size: 14px;
+                    wrap: word-wrap;
+                }
+                TouchArea {
+                    clicked => { root.message = ""; }
+                }
+            }
+        }
+    }
+}

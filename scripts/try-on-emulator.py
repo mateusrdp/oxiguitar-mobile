@@ -1,0 +1,242 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+"""Drive the app on a running emulator, and fail if anything is wrong.
+
+    python3 scripts/try-on-emulator.py APK OUT-DIR
+
+It installs the APK, opens a file of every format from another app, scrolls,
+pinches, turns the phone, picks a file, leaves with Back and comes back.
+Screenshots and the log go in OUT-DIR. The emulator needs an image that lets
+adb be root (`google_apis`, not `google_apis_playstore`): only root can touch
+with two fingers.
+"""
+
+import re
+import struct
+import subprocess
+import sys
+import threading
+import time
+from pathlib import Path
+
+from PIL import Image, ImageChops
+
+ROOT = Path(__file__).resolve().parent.parent
+APP = "io.github.mateusrdp.oxiguitar"
+DOWNLOADS = "/sdcard/Download"
+SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp"]
+
+apk, out = sys.argv[1], Path(sys.argv[2])
+failures = []
+
+
+def adb(*args, timeout=60, check=False):
+    """Run adb; its output as text, or an empty one when it doesn't answer."""
+    try:
+        return subprocess.run(["adb", *args], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=timeout, check=check).stdout.decode(errors="replace").replace("\r", "")
+    except subprocess.TimeoutExpired:
+        # Old systems' tools sometimes never answer.
+        return ""
+
+
+def shell(command, timeout=60):
+    return adb("shell", command, timeout=timeout)
+
+
+def expect(what, right):
+    print(("ok    " if right else "FAIL  ") + what, flush=True)
+    if not right:
+        failures.append(what)
+
+
+def logged(pattern, timeout=40):
+    """Wait for the app to log a line."""
+    # Read as it comes: Android 8's logcat only ends after its `-m` lines when
+    # something else is logged.
+    log = subprocess.Popen(["adb", "logcat", "-v", "raw", "-s", "RustStdoutStderr:V"], stdout=subprocess.PIPE, text=True, errors="replace")
+    late = threading.Timer(timeout, log.kill)
+    late.start()
+    found = any(re.search(pattern, line) for line in log.stdout)
+    late.cancel()
+    log.kill()
+    log.wait()
+    return found
+
+
+def shot(name):
+    path = out / f"{name}.png"
+    path.write_bytes(subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=subprocess.PIPE, timeout=60).stdout)
+    return Image.open(path).convert("RGB")
+
+
+def changed(a, b):
+    """How much of the middle of the screen is different, from 0 to 1."""
+    if a.size != b.size:
+        return 1.0
+    w, h = a.size
+    middle = (0, h // 5, w, h * 9 // 10)
+    difference = ImageChops.difference(a.crop(middle), b.crop(middle)).convert("L")
+    return sum(difference.histogram()[32:]) / (difference.width * difference.height)
+
+
+def page_part(image):
+    """How much of the screen is the page's white."""
+    grey = image.convert("L")
+    return sum(grey.histogram()[250:]) / (grey.width * grey.height)
+
+
+def start():
+    shell(f"am start -W -n {APP}/.MainActivity")
+
+
+def running():
+    return shell(f"pidof {APP}").strip() != ""
+
+
+def media_id(name):
+    path = f"/storage/emulated/0/Download/{name}"
+    # The first is how a file is announced since Android 11, the second before.
+    shell(f"content call --uri content://media --method scan_file --arg {path}")
+    shell(f"am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file://{path}")
+    for _ in range(10):
+        found = re.search(r"_id=(\d+)", shell(f"content query --uri content://media/external/file --projection _id --where \"_data='{path}'\""))
+        if found:
+            return found[1]
+        time.sleep(1)
+    return None
+
+
+def hand_over(name):
+    """Open a file with the app, as a file manager does; whether it opened."""
+    uri = f"content://media/external/file/{media_id(name)}"
+    adb("logcat", "-c")
+    # As the shell user, who may read the file: Android ignores root's grants.
+    shell(f"su shell am start -a android.intent.action.VIEW -t application/octet-stream -d {uri} --grant-read-uri-permission -n {APP}/.MainActivity")
+    # Android 8's media store has no name for files that aren't media.
+    return logged(f"opened ({re.escape(name)}|the file): ")
+
+
+def pinch():
+    """Two fingers moving apart, written to the touch screen itself."""
+    syn, key, axis = 0, 1, 3
+    slot, tracking, x, y, pressure, touch = 0x2F, 0x39, 0x35, 0x36, 0x3A, 0x14A
+    full = 32767  # The emulator's touch screens go from 0 to this both ways.
+
+    def frame(*items):
+        return b"".join(struct.pack("<qqHHi", 0, 0, *i) for i in [*items, (syn, 0, 0)])
+
+    def fingers(apart, first=False):
+        items = []
+        for finger, at in enumerate((0.4 - apart, 0.4 + apart)):
+            items.append((axis, slot, finger))
+            if first:
+                items.append((axis, tracking, finger + 1))
+            items += [(axis, x, full // 2), (axis, y, int(full * at)), (axis, pressure, 0x400)]
+        if first:
+            items.append((key, touch, 1))
+        return frame(*items)
+
+    # There is a touch screen for each display there could be: the first's.
+    device = re.search(r"add device \d+: (\S+)\n\s+name:\s+\"[^\"]*multi_touch_1\"", shell("getevent -pl"))
+    if not device:
+        return False
+    steps = [fingers(0.05, True), *(fingers(0.05 + 0.005 * i) for i in range(1, 16))]
+    steps.append(frame((axis, slot, 0), (axis, tracking, -1), (axis, slot, 1), (axis, tracking, -1), (key, touch, 0)))
+    folder = out / "pinch"
+    folder.mkdir(exist_ok=True)
+    for i, step in enumerate(steps):
+        (folder / f"{i:02}").write_bytes(step)
+    shell("rm -rf /data/local/tmp/pinch")
+    adb("push", str(folder), "/data/local/tmp/pinch")
+    shell(f"for f in /data/local/tmp/pinch/*; do cat $f > {device[1]}; sleep 0.03; done")
+    return True
+
+
+def press(pattern):
+    """Tap the first thing on the screen whose description matches."""
+    shell("uiautomator dump /sdcard/ui.xml")
+    for node in re.findall(r"<node [^>]*>", shell("cat /sdcard/ui.xml")):
+        if re.search(pattern, node):
+            left, top, right, bottom = map(int, re.search(r'bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"', node).groups())
+            shell(f"input tap {(left + right) // 2} {(top + bottom) // 2}")
+            time.sleep(4)
+            return True
+    return False
+
+
+def main():
+    out.mkdir(parents=True, exist_ok=True)
+    adb("root")
+    adb("wait-for-device")
+    print("Android", shell("getprop ro.build.version.release").strip(), "page size", shell("getconf PAGE_SIZE").strip())
+    expect("installs", "Success" in adb("install", "-r", apk, timeout=180))
+    adb("logcat", "-G", "16M")
+    for song in SONGS:
+        adb("push", str(song), f"{DOWNLOADS}/{song.name}")
+
+    start()
+    time.sleep(5)
+    expect("starts", running())
+    shot("1-start")
+
+    for song in SONGS:
+        expect(f"opens {song.name} from another app", hand_over(song.name))
+    time.sleep(2)
+    before = shot("2-opened")
+    expect("shows the page", page_part(before) > 0.4)
+
+    width, height = before.size
+    for _ in range(2):
+        shell(f"input swipe {width // 2} {height * 7 // 10} {width // 2} {height * 3 // 10} 300")
+    time.sleep(2)
+    scrolled = shot("3-scrolled")
+    expect("scrolls", changed(before, scrolled) > 0.02 and page_part(scrolled) > 0.4)
+
+    if pinch():
+        time.sleep(3)
+        zoomed = shot("4-pinched")
+        expect("zooms with a pinch", changed(scrolled, zoomed) > 0.02 and page_part(zoomed) > 0.4)
+    else:
+        print("skip  zooms with a pinch: this image has no touch screen for two fingers")
+
+    shell("settings put system accelerometer_rotation 0")
+    shell("settings put system user_rotation 1")
+    time.sleep(4)
+    turned = shot("5-turned")
+    expect("fills the screen when turned", running() and turned.width > turned.height and page_part(turned) > 0.4)
+    shell("settings put system user_rotation 0")
+    time.sleep(3)
+
+    # Open is the button at the top right: 40 dp from the edge, and 28 below
+    # the status bar, which is 24 or more.
+    dp = int(re.findall(r"(\d+)", shell("wm density"))[-1]) / 160
+    bar = re.search(r"statusBars[^\n]*frame=\[0,0\]\[\d+,(\d+)\]", shell("dumpsys window"))
+    top = int(bar[1]) if bar else 24 * dp
+    adb("logcat", "-c")
+    shell(f"input tap {width - 40 * dp:.0f} {top + 28 * dp:.0f}")
+    time.sleep(6)
+    shot("6-picker")
+    picked = press('text="long-song.gp') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="long-song.gp'))
+    expect("opens a file from the picker", picked and logged("opened long-song.gp"))
+    time.sleep(2)
+    shot("7-picked")
+
+    shell("input keyevent BACK")
+    time.sleep(2)
+    start()
+    time.sleep(4)
+    shot("8-again")
+    expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
+
+    log = adb("logcat", "-d")
+    (out / "logcat.txt").write_text(log)
+    wrong = [line for line in log.splitlines() if re.search(r"panicked|FATAL EXCEPTION|Fatal signal|ended:", line)]
+    expect("nothing crashed", running() and not wrong)
+    print("\n".join(wrong[:20]))
+    print(f"{len(failures)} failed")
+    return 1 if failures else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

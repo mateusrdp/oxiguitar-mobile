@@ -1,5 +1,7 @@
 {
   "repository": "mateusrdp/oxiguitar-mobile",
+  "os": ["linux"],
+  "corpus": { "uses": true },
   "plugins": [],
   "stages": []
 }

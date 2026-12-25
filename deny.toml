@@ -4,16 +4,14 @@
 
 [graph]
 all-features = true
-# The six targets we build and ship. Without this list cargo-deny also counts
-# dependencies no build of ours compiles, such as rav1e's libfuzzer-sys, which
-# exists only under `cfg(fuzzing)`.
+# What the APK is built for, and Linux, where the tests and the desktop window
+# run. Without this list cargo-deny also counts dependencies no build of ours
+# compiles.
 targets = [
+    "aarch64-linux-android",
+    "x86_64-linux-android",
     "x86_64-unknown-linux-gnu",
     "aarch64-unknown-linux-gnu",
-    "x86_64-pc-windows-msvc",
-    "aarch64-pc-windows-msvc",
-    "x86_64-apple-darwin",
-    "aarch64-apple-darwin",
 ]
 
 [advisories]
@@ -44,6 +42,8 @@ allow = [
     "Unicode-3.0",
     "BSL-1.0",
     "CC0-1.0",
+    # midly, which reads MIDI files.
+    "Unlicense",
     "OFL-1.1",
 ]
 
@@ -60,5 +60,10 @@ allow-wildcard-paths = true
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
-# OxiGuitar's SDK, by git tag (nothing of ours is on crates.io).
-allow-git = ["https://github.com/mateusrdp/oxiguitar"]
+# OxiGuitar's core and the plugins the APK carries, by git tag (nothing of ours
+# is on crates.io).
+allow-git = [
+    "https://github.com/mateusrdp/oxiguitar",
+    "https://github.com/mateusrdp/oxiguitar-guitarpro",
+    "https://github.com/mateusrdp/oxiguitar-midi-file",
+]
