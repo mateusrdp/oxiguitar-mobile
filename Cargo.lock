@@ -81,7 +81,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
  "x11rb",
 ]
 
@@ -922,7 +922,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3013,6 +3013,16 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-display"
+version = "0.29.4"
+source = "git+https://github.com/mateusrdp/oxiguitar?tag=v0.29.4#8ed82cf5f7c37499172b05d929f9949037173b00"
+dependencies = [
+ "serde",
+ "serde_json",
+ "skrifa 0.42.1",
+]
+
+[[package]]
+name = "oxiguitar-display"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
@@ -3104,7 +3114,7 @@ name = "oxiguitar-layout"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
- "oxiguitar-display",
+ "oxiguitar-display 1.0.0",
  "oxiguitar-model",
 ]
 
@@ -3123,7 +3133,7 @@ dependencies = [
 name = "oxiguitar-mobile"
 version = "0.0.0"
 dependencies = [
- "oxiguitar-display",
+ "oxiguitar-display 0.29.4",
  "oxiguitar-edit",
  "oxiguitar-host",
  "oxiguitar-layout",
@@ -3178,7 +3188,7 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "krilla",
- "oxiguitar-display",
+ "oxiguitar-display 1.0.0",
  "skrifa 0.42.1",
  "tiny-skia",
 ]
@@ -3773,7 +3783,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4284,7 +4294,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
