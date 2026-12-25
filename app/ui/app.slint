@@ -529,7 +529,8 @@ export component AppWindow inherits Window {
             Lines {
                 names: root.tracks;
                 chosen: root.first-track;
-                marks: root.shown-tracks;
+                // The only one can't be taken away.
+                marks: root.tracks.length > 1 ? root.shown-tracks : [];
                 picked(i) => {
                     root.panel = Panel.none;
                     root.choose-track(i);
