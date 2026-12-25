@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
+use i_slint_core::input::TouchPhase;
 use oxiguitar_model::{Bar, Beat, Duration as Length, MasterBar, Note, NoteValue};
 use oxiguitar_model::{Score, Staff, Track, Voice};
 use oxiguitar_play::engine::Buffers;
@@ -23,6 +24,7 @@ use crate::document::Document;
 use crate::kept;
 use crate::recent::File;
 use crate::sound::{CAPACITY, Fill, Lost, Output, Prepare, Prepared, RATE};
+use crate::touch::Touches;
 use crate::ui::AppWindow;
 use crate::viewer::{System, opened, window};
 
@@ -64,6 +66,7 @@ pub(crate) struct App {
     pub(crate) sounding: Rc<Cell<Option<bool>>>,
     /// The folder a sound set was last asked for.
     pub(crate) asked_sounds: Rc<Cell<Option<PathBuf>>>,
+    touches: Touches,
 }
 
 impl App {
@@ -110,6 +113,7 @@ impl App {
             may_sound,
             sounding,
             asked_sounds,
+            touches: Touches::default(),
         }
     }
 
@@ -129,6 +133,17 @@ impl App {
             .next()
             .unwrap_or_else(|| panic!("no button is called {name}"));
         button.invoke_accessible_default_action();
+    }
+
+    /// One finger does something at a place of the window.
+    pub(crate) fn touch(&self, id: i32, x: f32, y: f32, phase: TouchPhase) {
+        self.touches.touch(self.ui.window(), id, x, y, phase);
+    }
+
+    /// Runs the window for some milliseconds.
+    pub(crate) fn wait(&self, ms: u64) {
+        let over = Instant::now() + Duration::from_millis(ms);
+        self.until("time passes", move |_| Instant::now() >= over);
     }
 
     /// Runs the window until something holds.
