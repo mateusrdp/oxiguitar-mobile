@@ -8,7 +8,7 @@ use oxiguitar_edit::onsets;
 
 use slint::{ModelRc, VecModel};
 
-use super::{AppWindow, Shared, State, note_place, on_window};
+use super::{AppWindow, Shared, State, keep_awake, note_place, on_window};
 use crate::cursor;
 use crate::kept;
 use crate::player::{At, Player};
@@ -48,6 +48,7 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
     s.turned = None;
     show_cursor(&s, ui);
     ui.set_playing(true);
+    keep_awake(&mut s);
 }
 
 /// Stops the sound, if there is any, with the cursor where it was heard.
@@ -58,6 +59,7 @@ pub(super) fn stop(state: &Shared, ui: &AppWindow) {
     }
     s.player.pause();
     ui.set_playing(false);
+    keep_awake(&mut s);
     show_cursor(&s, ui);
 }
 
@@ -302,6 +304,7 @@ pub(super) fn frame(state: &Shared, ui: &AppWindow) {
         if s.player.frame() {
             (s.sounding)(false);
             ui.set_playing(false);
+            keep_awake(&mut s);
         }
         show_cursor(&s, ui).and_then(|at| turn(&mut s, ui, at))
     };

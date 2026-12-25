@@ -33,7 +33,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
         .ok_or("Android gave no data folder")?;
     copy_assets(&app, &data).map_err(|e| format!("the APK's files can't be copied: {e}"))?;
     let (picker, back, sounds) = (app.clone(), app.clone(), app.clone());
-    let (reader, forgetter) = (app.clone(), app.clone());
+    let (reader, forgetter, waker) = (app.clone(), app.clone(), app.clone());
     Ok(System {
         cache: data.with_file_name("cache"),
         data,
@@ -43,6 +43,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
         forget: Box::new(move |address| forget(&forgetter, address)),
         output: Arc::new(crate::audio::open),
         sounding: Box::new(move |on| sounding(&app, on)),
+        awake: Box::new(move |on| awake(&waker, on)),
         pick_sounds: Box::new(move |folder, into| pick_sounds(&sounds, folder, &into)),
     })
 }
@@ -162,6 +163,18 @@ fn sounding(app: &AndroidApp, on: bool) -> bool {
         eprintln!("not sounding: {e}");
         false
     })
+}
+
+/// Has Android keep the screen on while the app is in front, or not.
+fn awake(app: &AndroidApp, on: bool) {
+    let told = with_activity(app, |env, activity| {
+        let on = [JValue::Bool(on)];
+        env.call_method(activity, jni_str!("awake"), jni_sig!("(Z)V"), &on)
+            .map(drop)
+    });
+    if let Err(e) = told {
+        eprintln!("the screen turns off by itself: {e}");
+    }
 }
 
 /// Shows the picker for a sound set, a folder or a file, which Android then

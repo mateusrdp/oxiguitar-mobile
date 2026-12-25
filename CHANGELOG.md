@@ -5,9 +5,10 @@
 ### Added
 
 - The viewer: opens Guitar Pro 3 to 8 and MIDI files from the file picker or another app, scrolls, and zooms with a pinch.
-- Choosing the track to see, sheets of paper or one long page, and a dark page. The buttons are icons in one bar, which can be put away.
+- Choosing the track to see, sheets of paper or one long page, and a dark page. The buttons are icons in one bar, which can be put away, with a second one for the screen or for practice.
 - A list of the last eight songs, which open where they were left even when their file is gone. Coming back to the app shows the same song at the same place, also after Android has ended it.
 - The player: play and pause, a tap on the page to move, and a cursor on the beat that is heard. It plays with nothing added: the sound set TimGM6mb, by Tim Brechbill and David Bolton (GPL, version 2), comes with the app.
 - For practice, in a second bar that comes and goes: a loop with ends to drag, a count-in, a metronome, and the speed from 25 to 200 %.
 - Sound sets of the user's own: SoundFont files and folders with SFZ instruments, picked for acoustic guitars, electric guitars, basses, drums or everything else.
-- The sound stops for a call, for another player, when headphones are unplugged, and when the app is left or the screen is turned off. The screen stays on while a song plays.
+- The sound stops for a call, for another player, when headphones are unplugged, and when the app is left or the screen is turned off.
+- The screen stays on while a song is open, playing or not, with a button to switch that off.

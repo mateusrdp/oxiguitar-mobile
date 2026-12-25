@@ -192,7 +192,15 @@ public class MainActivity extends NativeActivity {
             unregisterReceiver(unplugged);
             audio.abandonAudioFocusRequest(focus);
         }
-        // Whoever plays along has no hand free to keep the screen on.
+        return true;
+    }
+
+    /**
+     * The screen stays on, or turns off by itself again. Android heeds it only
+     * while this window is in front, and asks for no permission. Called from
+     * the native thread.
+     */
+    public void awake(boolean on) {
         runOnUiThread(() -> {
             if (on) {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
@@ -200,7 +208,6 @@ public class MainActivity extends NativeActivity {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             }
         });
-        return true;
     }
 
     /** Shows Android's document picker. Called from the native thread. */

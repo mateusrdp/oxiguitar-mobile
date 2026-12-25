@@ -66,6 +66,7 @@ fn main() {
         forget: Box::new(|_| {}),
         output: Arc::new(silence),
         sounding: Box::new(|_| true),
+        awake: Box::new(|_| {}),
         pick_sounds: Box::new(|_, _| {}),
     })
     .expect("the window runs");

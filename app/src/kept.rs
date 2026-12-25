@@ -47,13 +47,15 @@ pub(crate) fn set(settings: &SharedSettings, key: &str, value: &impl Serialize) 
     }
 }
 
-/// How the page looks, for every song.
+/// How the page and the screen are, for every song.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
 pub(crate) struct View {
     /// On sheets of paper, rather than as wide as the screen.
     pub(crate) pages: bool,
     pub(crate) dark: bool,
+    /// The screen stays on while a song is open, touched or not.
+    pub(crate) awake: bool,
     /// The zoom of the vertical layout and that of the pages, where 1 is a
     /// sheet as wide as the screen.
     pub(crate) zoom: f32,
@@ -70,6 +72,7 @@ impl Default for View {
         View {
             pages: false,
             dark: false,
+            awake: true,
             zoom: 1.0,
             pages_zoom: 1.0,
         }
@@ -104,7 +107,7 @@ pub(crate) mod tests {
         // Keys of an older or newer version.
         let other = Settings::parse(r#"{"view": {"dark": true, "new": 1}}"#).unwrap();
         let read: View = get(&SharedSettings::new(other, None), View::KEY);
-        assert!(read.dark && read.zoom == 1.0);
+        assert!(read.dark && read.awake && read.zoom == 1.0);
         std::fs::remove_dir_all(data).unwrap();
     }
 

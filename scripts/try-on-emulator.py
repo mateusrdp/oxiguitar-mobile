@@ -29,8 +29,10 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
-# The buttons of the bar, in order, and its colour and height (app/ui).
-BUTTONS = ["hide", "files", "tracks", "pages", "dark", "practice", "play"]
+# The buttons of the bar and of the two rows it opens, in order, and their
+# colour and height (app/ui).
+BUTTONS = ["hide", "files", "tracks", "screen", "practice", "play"]
+SCREEN = ["pages", "dark", "awake"]
 PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
@@ -114,7 +116,7 @@ def tap(x, y, wait=2):
 
 def push(button):
     """Press a button of the bar of an upright phone, or of the one above it."""
-    buttons = PRACTICE if button in PRACTICE else BUTTONS
+    buttons = next(b for b in (BUTTONS, SCREEN, PRACTICE) if button in b)
     screen = shot("now")
     at = bar(screen)
     if at is None:
@@ -123,7 +125,7 @@ def push(button):
     half = LINE / 2 * density()
     step = (screen.width - 2 * half) / (len(buttons) - 1)
     # A sheet over the bar has its colour: the buttons are the last line.
-    line = 3 if buttons is PRACTICE else 1
+    line = 1 if buttons is BUTTONS else 3
     tap(half + buttons.index(button) * step, at[1] - line * half)
 
 
@@ -226,6 +228,7 @@ def buttons():
     tap(first.width / 2, bar(lines)[0] + (8 + 2.5 * LINE) * density())
     third = shot("5-third-track")
     expect("shows the track that was chosen", changed(first, third) > 0.01 and page_part(third) > 0.4)
+    push("screen")
     push("pages")
     pages = shot("5-pages")
     expect("lays the song out in pages", changed(third, pages) > 0.02 and page_part(pages) > 0.2)
@@ -234,12 +237,46 @@ def buttons():
     expect("has a dark page", page_part(dark) < 0.02 and part(dark, DARK) > 0.2)
     push("dark")
     push("pages")
+    push("screen")
     expect("goes back to the light, long page", changed(third, shot("now")) < 0.01)
     push("hide")
     hidden = shot("5-hidden")
     expect("puts the buttons away", page_part(hidden) > page_part(third))
     tap(LINE / 2 * density(), sum(bar(third)) / 2)
     expect("brings the buttons back", changed(third, shot("now")) < 0.01)
+
+
+LOCK = r"SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager"
+
+
+def is_awake(after):
+    """Whether the screen is on after some seconds without a touch."""
+    time.sleep(after)
+    return "mWakefulness=Awake" in shell("dumpsys power")
+
+
+def screen():
+    """The screen stays on for who reads, or turns off when that is switched off."""
+    # A phone that charges may stay on by itself.
+    shell("settings put global stay_on_while_plugged_in 0")
+    shell("settings put system screen_off_timeout 15000")
+    expect("the screen stays on while nothing plays", is_awake(25))
+    push("screen")
+    push("awake")
+    expect("lets go of the screen when it is switched off", not re.search(LOCK, shell("dumpsys power")))
+    push("play")
+    time.sleep(2)
+    expect("keeps the screen on while it plays all the same", re.search(LOCK, shell("dumpsys power")))
+    push("play")
+    expect("the screen then turns off by itself", not is_awake(25))
+    shell("input keyevent WAKEUP")
+    shell("wm dismiss-keyguard")
+    shell("settings put system screen_off_timeout 1800000")
+    time.sleep(3)
+    push("awake")
+    shot("5-awake")
+    push("screen")
+    expect("keeps the screen on again", re.search(LOCK, shell("dumpsys power")))
 
 
 CURSOR = (0x42, 0x85, 0xF4)
@@ -343,14 +380,11 @@ def stands_still():
 def interrupted():
     """What stops the sound, on a phone that plays."""
     expect("has the sound to itself", APP in shell("dumpsys audio").split("Audio Focus stack")[-1][:2000])
-    lock = r"SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager"
-    expect("keeps the screen on while it plays", re.search(lock, shell("dumpsys power")))
 
     # Only the system may say this, and root.
     shell("am broadcast -a android.media.AUDIO_BECOMING_NOISY")
     time.sleep(1)
     expect("unplugging the headphones stops it", stands_still())
-    expect("lets the screen turn off when it is silent", not re.search(lock, shell("dumpsys power")))
 
     push("play")
     time.sleep(2)
@@ -501,6 +535,7 @@ def main():
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
+    screen()
     playing()
 
     shell("settings put system accelerometer_rotation 0")

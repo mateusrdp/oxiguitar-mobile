@@ -64,6 +64,8 @@ pub(crate) struct App {
     /// [`System::sounding`].
     pub(crate) may_sound: Rc<Cell<bool>>,
     pub(crate) sounding: Rc<Cell<Option<bool>>>,
+    /// What the app last said of [`System::awake`].
+    pub(crate) awake: Rc<Cell<bool>>,
     /// The folder a sound set was last asked for.
     pub(crate) asked_sounds: Rc<Cell<Option<PathBuf>>>,
     touches: Touches,
@@ -75,6 +77,7 @@ impl App {
         let speaker = Speaker::default();
         let may_sound = Rc::new(Cell::new(true));
         let sounding = Rc::new(Cell::new(None));
+        let awake = Rc::new(Cell::new(false));
         let asked_sounds = Rc::new(Cell::new(None));
         let system = System {
             data: data.to_owned(),
@@ -87,6 +90,10 @@ impl App {
             read: Arc::new(|address| (address == "there").then(|| b"changed since".to_vec())),
             forget: Box::new(|_| {}),
             output: speaker.output(),
+            awake: Box::new({
+                let awake = awake.clone();
+                move |on| awake.set(on)
+            }),
             pick_sounds: Box::new({
                 let asked = asked_sounds.clone();
                 move |_, into| asked.set(Some(into))
@@ -112,6 +119,7 @@ impl App {
             speaker,
             may_sound,
             sounding,
+            awake,
             asked_sounds,
             touches: Touches::default(),
         }
