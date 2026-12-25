@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { Bar, IconButton, Ink, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow } from "parts.slint";
+import { Bar, Group, IconButton, Ink, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow } from "parts.slint";
 
 export { Ink, Look }
 
@@ -157,13 +157,29 @@ export component AppWindow inherits Window {
     property <duration> tick: !Look.still && (root.playing || root.scrolling) ? animation-tick() : 0ms;
     changed tick => { root.frame(); }
 
+    // As Android tells a tablet: by its shorter side, however it is turned.
+    property <bool> large: min(root.width, root.height) >= 600px;
+    changed large => { Look.large = self.large; }
+    init => { Look.large = self.large; }
+
     // Whether only the line of music is told, not the beat.
     property <bool> by-line: Look.still && (root.playing || root.scrolling);
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
     // right of a wide one, whose height is worth more.
-    property <bool> wide: root.width > root.height;
-    property <length> bars: root.has-document && root.bar ? (root.beside == Row.none ? 1 : 2) * Look.touch : 0px;
+    // A tablet is high enough for it at the bottom, where every button has room.
+    property <bool> wide: root.width > root.height && !root.large;
+    // How many buttons the bar has room for. Those for the screen and for
+    // practice are in it when they fit, practice first, which is used while
+    // playing; else one button each opens them in a second bar.
+    property <int> room: floor((root.wide ? area.height : area.width) / Look.touch);
+    property <bool> practice-in: root.room >= 13;
+    property <bool> screen-in: root.room >= 16;
+    property <int> screen-at: 3;
+    property <int> practice-at: root.screen-at + (root.screen-in ? 4 : 1);
+    property <int> count: root.practice-at + (root.practice-in ? 7 : 1) + 2;
+    property <bool> second: (root.beside == Row.screen && !root.screen-in) || (root.beside == Row.practice && !root.practice-in);
+    property <length> bars: root.has-document && root.bar ? (root.second ? 2 : 1) * Look.touch : 0px;
     property <length> bar-width: root.wide ? root.bars : 0px;
     property <length> bar-height: root.wide ? 0px : root.bars;
 
@@ -179,6 +195,8 @@ export component AppWindow inherits Window {
             width: parent.width - root.bar-width;
             height: parent.height - root.bar-height;
             clip: true;
+            // Below a song shorter than the screen the sheet goes on.
+            background: root.has-document && !root.pages ? root.paper-colour : transparent;
 
             pinch := ScaleRotateGestureHandler {
                 property <length> start-x;
@@ -350,8 +368,8 @@ export component AppWindow inherits Window {
         // Without the bar: what brings it back, faint over the page.
         if root.has-document && !root.bar: IconButton {
             // Where the one that hid it was.
-            x: root.wide ? parent.width - self.width : 0px;
-            y: root.wide ? 0px : parent.height - self.height;
+            x: parent.width - self.width - (root.wide ? 0px : (root.count - 1) * Look.step(parent.width, root.count));
+            y: parent.height - self.height - (root.wide ? (root.count - 1) * Look.step(parent.height, root.count) : 0px);
             background: Look.still ? Look.bar : #2b2c30a0;
             border-width: Look.edge;
             border-color: Look.text;
@@ -362,15 +380,15 @@ export component AppWindow inherits Window {
 
         if root.has-document && root.bar: bar := Bar {
             wide: root.wide;
-            count: 7;
+            count: root.count;
             x: root.wide ? parent.width - self.width : 0px;
             y: root.wide ? 0px : parent.height - self.height;
             width: root.wide ? Look.touch : parent.width;
             height: root.wide ? parent.height : Look.touch;
 
             IconButton {
-                x: 0px;
-                y: 0px;
+                x: bar.start-x;
+                y: bar.start-y;
                 icon: root.wide ? Icons.right : Icons.down;
                 label: "Hide the buttons";
                 clicked => {
@@ -379,47 +397,47 @@ export component AppWindow inherits Window {
                 }
             }
             IconButton {
-                x: 1 * bar.step-x;
-                y: 1 * bar.step-y;
+                x: bar.start-x + 1 * bar.step-x;
+                y: bar.start-y + 1 * bar.step-y;
                 icon: Icons.folder;
                 label: "Files";
                 on: root.panel == Panel.files;
                 clicked => { root.panel = root.panel == Panel.files ? Panel.none : Panel.files; }
             }
             IconButton {
-                x: 2 * bar.step-x;
-                y: 2 * bar.step-y;
+                x: bar.start-x + 2 * bar.step-x;
+                y: bar.start-y + 2 * bar.step-y;
                 icon: Icons.tracks;
                 label: "Tracks";
                 on: root.panel == Panel.tracks;
                 clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
             }
-            IconButton {
-                x: 3 * bar.step-x;
-                y: 3 * bar.step-y;
+            if !root.screen-in: IconButton {
+                x: bar.start-x + root.screen-at * bar.step-x;
+                y: bar.start-y + root.screen-at * bar.step-y;
                 icon: Icons.screen;
                 label: "Screen";
                 on: root.beside == Row.screen;
                 clicked => { root.beside = root.beside == Row.screen ? Row.none : Row.screen; }
             }
-            IconButton {
-                x: 4 * bar.step-x;
-                y: 4 * bar.step-y;
+            if !root.practice-in: IconButton {
+                x: bar.start-x + root.practice-at * bar.step-x;
+                y: bar.start-y + root.practice-at * bar.step-y;
                 icon: Icons.practice;
                 label: "Practice";
                 on: root.beside == Row.practice;
                 clicked => { root.beside = root.beside == Row.practice ? Row.none : Row.practice; }
             }
             IconButton {
-                x: 5 * bar.step-x;
-                y: 5 * bar.step-y;
+                x: bar.start-x + (root.count - 2) * bar.step-x;
+                y: bar.start-y + (root.count - 2) * bar.step-y;
                 icon: root.scrolling ? Icons.pause : Icons.scroll;
                 label: root.scrolling ? "Stop scrolling" : "Scroll";
                 clicked => { root.scroll(); }
             }
             IconButton {
-                x: 6 * bar.step-x;
-                y: 6 * bar.step-y;
+                x: bar.start-x + (root.count - 1) * bar.step-x;
+                y: bar.start-y + (root.count - 1) * bar.step-y;
                 icon: root.playing ? Icons.pause : Icons.play;
                 filled: !root.playing;
                 label: root.playing ? "Pause" : "Play";
@@ -427,13 +445,23 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.has-document && root.bar && root.beside == Row.screen: screen := Bar {
+        // The second bar, behind the buttons that have no room in the first.
+        if root.has-document && root.bar && root.second: Bar {
             wide: root.wide;
-            count: 4;
+            count: 7;
             x: root.wide ? view.width : 0px;
             y: root.wide ? 0px : view.height;
             width: root.wide ? Look.touch : parent.width;
             height: root.wide ? parent.height : Look.touch;
+        }
+
+        if root.has-document && root.bar && (root.screen-in || root.beside == Row.screen): screen := Group {
+            wide: root.wide;
+            count: 4;
+            edge: root.wide ? parent.height : parent.width;
+            first: root.screen-in ? root.screen-at : -1;
+            of: root.count;
+            across: root.wide ? (root.screen-in ? parent.width - Look.touch : view.width) : (root.screen-in ? parent.height - Look.touch : view.height);
 
             IconButton {
                 x: 0px;
@@ -469,13 +497,13 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.has-document && root.bar && root.beside == Row.practice: practice := Bar {
+        if root.has-document && root.bar && (root.practice-in || root.beside == Row.practice): practice := Group {
             wide: root.wide;
             count: 7;
-            x: root.wide ? view.width : 0px;
-            y: root.wide ? 0px : view.height;
-            width: root.wide ? Look.touch : parent.width;
-            height: root.wide ? parent.height : Look.touch;
+            edge: root.wide ? parent.height : parent.width;
+            first: root.practice-in ? root.practice-at : -1;
+            of: root.count;
+            across: root.wide ? (root.practice-in ? parent.width - Look.touch : view.width) : (root.practice-in ? parent.height - Look.touch : view.height);
 
             IconButton {
                 x: 0px;
@@ -520,7 +548,7 @@ export component AppWindow inherits Window {
                 accessible-action-default => { reset.clicked(); }
                 Text {
                     text: root.speed + "%";
-                    font-size: 15px;
+                    font-size: Look.letters - 1px;
                     color: root.speed == 100 ? Look.text : Look.on;
                 }
                 reset := TouchArea {
@@ -642,9 +670,9 @@ export component AppWindow inherits Window {
         }
 
         if root.message != "": Rectangle {
-            x: 16px;
+            x: (view.width - self.width) / 2;
             y: view.height - self.height - 16px;
-            width: view.width - 32px;
+            width: min(view.width - 32px, 560px);
             height: words.preferred-height + 24px;
             background: Look.note;
             border-width: Look.edge;
@@ -655,7 +683,7 @@ export component AppWindow inherits Window {
                 width: parent.width - 32px;
                 text: root.message;
                 color: Look.still ? Look.text : white;
-                font-size: 14px;
+                font-size: Look.letters - 2px;
                 wrap: word-wrap;
             }
             TouchArea {

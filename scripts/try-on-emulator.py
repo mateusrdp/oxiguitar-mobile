@@ -557,6 +557,33 @@ def playing():
     sounds()
 
 
+def tablets():
+    """The sizes of 10.1 and 13 inch tablets, upright and turned."""
+    for inches, width, height in (("10", 1600, 2560), ("13", 2048, 2732)):
+        # Two pixels for each logical one, as such tablets have.
+        shell("wm density 320")
+        for way, size in (("upright", f"{width}x{height}"), ("turned", f"{height}x{width}")):
+            shell(f"wm size {size}")
+            time.sleep(4)
+            page = shot(f"7-tablet-{inches}-{way}")
+            expect(f"fills a {inches} inch tablet, {way}", running() and page_part(page) > 0.4)
+            # Scroll is beside Play, which is in the corner.
+            corner = [(x, y) for y in range(page.height - 1, 0, -8) for x in (page.width - 3,) if page.getpixel((x, y)) == BAR]
+            expect("the buttons are in the corner", corner)
+            if corner:
+                # As many as have room there, 60 wide.
+                buttons = 16 if page.width // 120 >= 16 else 13
+                step = min((page.width - 120) / (buttons - 1), 180)
+                scroll = (page.width - 60 - step, corner[0][1] - 60)
+                tap(*scroll, 3)
+                moving = cursor(shot(f"7-tablet-{inches}-{way}-scrolls"))
+                expect("scrolls by itself there", moving is not None and moving != cursor(shot("now")))
+                tap(*scroll)
+    shell("wm size reset")
+    shell("wm density reset")
+    time.sleep(4)
+
+
 def coming_back():
     """Leaving and coming back, also after Android has ended the app."""
     screen = shot("now")
@@ -658,6 +685,7 @@ def main():
     expect("fills the screen when turned", running() and turned.width > turned.height and page_part(turned) > 0.4)
     shell("settings put system user_rotation 0")
     time.sleep(3)
+    tablets()
 
     adb("logcat", "-c")
     push("files")

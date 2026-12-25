@@ -31,9 +31,13 @@ use crate::ui::{AppWindow, Ink as LookInk, Look, Panel, Paper, Tile};
 
 use still::{Canvas, Still};
 
-/// Logical pixels per point of the vertical layout at 100 %: a phone is held closer than a desktop's
-/// screen, so less than the desktop's 4/3.
-const PX_PER_PT: f32 = 1.0;
+/// Logical pixels per point of the vertical layout at 100 %, on a screen whose
+/// shorter side is this many pixels. A phone is held close and has no room: 1.
+/// A tablet stands at arm's length: its music is about as large as in print,
+/// which is 2, and the same however it is turned.
+fn px_per_pt(short: f32) -> f32 {
+    (short / 400.0).clamp(1.0, 2.0)
+}
 /// How far a pinch can go.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.4..=4.0;
 
@@ -187,6 +191,8 @@ struct State {
     hits: Hits,
     /// The view's size when the tiles were last laid out, in logical pixels.
     size: (f32, f32),
+    /// The shorter side of the window then.
+    short: f32,
     /// What the view goes to when the newest engraving comes.
     place: Place,
     /// How far down that was, as last drawn: while the view is still there,
@@ -235,7 +241,7 @@ impl State {
         if self.view.pages {
             self.view.pages_zoom * width / page::paper_width()
         } else {
-            self.view.zoom * PX_PER_PT
+            self.view.zoom * px_per_pt(self.short)
         }
     }
 
@@ -350,6 +356,7 @@ pub(crate) fn window(
         sheets: Sheets::default(),
         hits: Hits::default(),
         size: (0.0, 0.0),
+        short: 0.0,
         place: Place::TOP,
         kept_y: 0.0,
         drawing: 0,
@@ -790,6 +797,8 @@ fn lay_out(state: &Shared, ui: &AppWindow) {
     let made = {
         let mut s = state.borrow_mut();
         s.size = (width, height);
+        let window = ui.window().size().to_logical(ui.window().scale_factor());
+        s.short = window.width.min(window.height);
         let of = Of {
             file: s.opening,
             tracks: s.tracks.clone(),
@@ -1120,6 +1129,90 @@ mod tests {
             app.press("Screen");
             app.press("Keep the screen on");
             assert!(app.awake.get());
+        });
+    }
+
+    #[test]
+    fn a_tablet_has_music_and_buttons_for_arms_length() {
+        use i_slint_backend_testing::ElementHandle;
+        on_window_thread(|| {
+            // 10.1 and 13 inches, upright and turned, and a phone.
+            for (width, height) in [
+                (800, 1280),
+                (1280, 800),
+                (1024, 1366),
+                (1366, 1024),
+                (411, 860),
+            ] {
+                let tablet = width.min(height) >= 600;
+                let app = App::sized(&folder("tablet"), width, height);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                let at = |name: &str| {
+                    let button = ElementHandle::find_by_accessible_label(&app.ui, name).next();
+                    let button = button.unwrap_or_else(|| panic!("no {name}"));
+                    let (place, size) = (button.absolute_position(), button.size());
+                    (place.x, place.y, size.width)
+                };
+                // Play is in the corner, and Hide at the start of the bar.
+                let (play, hide) = (at("Play"), at("Hide the buttons"));
+                let touch = if tablet { 60.0 } else { 52.0 };
+                assert_eq!(play.2, touch);
+                assert!((play.0 + play.2 - width as f32).abs() < 1.0, "{play:?}");
+                assert!((play.1 + play.2 - height as f32).abs() < 1.0, "{play:?}");
+                let there = |name: &str| {
+                    let found = ElementHandle::find_by_accessible_label(&app.ui, name);
+                    found.count() == 1
+                };
+                // A tablet's one bar has what a phone opens a second one for,
+                // but for the screen's buttons where they don't fit.
+                let (practice, screen) = (tablet, tablet && width > 800);
+                assert_eq!((there("Loop"), there("Practice")), (practice, !practice));
+                assert_eq!((there("eInk"), there("Screen")), (screen, !screen));
+                for (inside, opener, row) in [
+                    (
+                        screen,
+                        "Screen",
+                        &["Pages", "Dark page", "Keep the screen on", "eInk"][..],
+                    ),
+                    (
+                        practice,
+                        "Practice",
+                        &["Loop", "Metronome", "Speed", "Sounds"][..],
+                    ),
+                ] {
+                    let tall = app.ui.get_view_height();
+                    if !inside {
+                        app.press(opener);
+                        app.until("the row is there", move |ui| ui.get_view_height() < tall);
+                    }
+                    let mut last = 0.0;
+                    for name in row {
+                        let (x, y, _) = at(name);
+                        // One after the other, none over another or outside.
+                        assert!(x >= last && x + touch <= width as f32 + 1.0, "{name} {x}");
+                        last = x + touch - 1.0;
+                        assert_eq!((y - play.1).abs() < 1.0, inside, "{name} {y}");
+                    }
+                    if inside {
+                        assert!(last <= play.0, "before Play");
+                    } else {
+                        app.press(opener);
+                        app.until("the row is gone", move |ui| ui.get_view_height() == tall);
+                    }
+                }
+                app.press("Hide the buttons");
+                let show = at("Show the buttons");
+                assert!((show.0 - hide.0).abs() < 1.0 && (show.1 - hide.1).abs() < 1.0);
+                app.press("Show the buttons");
+
+                let (s, _) = here().unwrap();
+                let s = s.borrow();
+                let bars = s.hits.systems[1].staves[0].bars.len();
+                let most = if width > height { 9 } else { 6 };
+                assert!((2..=most).contains(&bars), "{bars} bars at {width}");
+                assert_eq!(s.px(s.size.0) == 2.0, tablet, "as large however turned");
+            }
         });
     }
 
