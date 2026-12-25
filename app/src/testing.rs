@@ -198,6 +198,14 @@ impl App {
     }
 }
 
+impl Drop for App {
+    /// A window that is shown keeps itself, and would go on playing beside the
+    /// next test's.
+    fn drop(&mut self) {
+        let _ = self.ui.hide();
+    }
+}
+
 /// A file whose contents are its own name.
 pub(crate) fn file(name: &str) -> File {
     File {
@@ -207,7 +215,8 @@ pub(crate) fn file(name: &str) -> File {
     }
 }
 
-/// Two tracks, "First" and "Second", of 160 bars of quarter notes.
+/// Two tracks, "First" and "Second", of 160 bars of quarter notes: at 120, or
+/// so fast that a line of music lasts a moment in a song called "fast.gp".
 pub(crate) fn song(name: &str) -> Document {
     let beat = Beat {
         duration: Length::new(NoteValue::Quarter),
@@ -230,6 +239,7 @@ pub(crate) fn song(name: &str) -> Document {
         ..Track::default()
     };
     let score = Score {
+        initial_tempo: if name == "fast.gp" { 1800.0 } else { 120.0 },
         master_bars: vec![MasterBar::default(); 160],
         tracks: vec![track("First"), track("Second")],
         ..Score::new()

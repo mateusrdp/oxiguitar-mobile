@@ -47,6 +47,29 @@ pub(crate) fn set(settings: &SharedSettings, key: &str, value: &impl Serialize) 
     }
 }
 
+/// Whether the screen is eInk, which only the user knows.
+#[derive(Clone, Copy, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Ink {
+    #[default]
+    Off,
+    /// In colour.
+    Colour,
+    /// Everything in black on white.
+    Mono,
+}
+
+impl Ink {
+    /// The one after it, for a button that goes through them.
+    pub(crate) fn next(self) -> Ink {
+        match self {
+            Ink::Off => Ink::Colour,
+            Ink::Colour => Ink::Mono,
+            Ink::Mono => Ink::Off,
+        }
+    }
+}
+
 /// How the page and the screen are, for every song.
 #[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(default)]
@@ -56,6 +79,7 @@ pub(crate) struct View {
     pub(crate) dark: bool,
     /// The screen stays on while a song is open, touched or not.
     pub(crate) awake: bool,
+    pub(crate) ink: Ink,
     /// The zoom of the vertical layout and that of the pages, where 1 is a
     /// sheet as wide as the screen.
     pub(crate) zoom: f32,
@@ -73,6 +97,7 @@ impl Default for View {
             pages: false,
             dark: false,
             awake: true,
+            ink: Ink::Off,
             zoom: 1.0,
             pages_zoom: 1.0,
         }
@@ -99,6 +124,7 @@ pub(crate) mod tests {
         let view = View {
             pages: true,
             dark: true,
+            ink: Ink::Mono,
             zoom: 1.5,
             ..View::default()
         };

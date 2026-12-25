@@ -10,13 +10,14 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use oxiguitar_display::smufl::Metadata;
-use oxiguitar_display::{FontSet, Theme};
+use oxiguitar_display::{DisplayList, FontSet, Item, Paint, Rgba, Theme};
 use oxiguitar_layout::{Hits, Layout, Options, Paper, default_notation, engrave};
 use oxiguitar_model::Score;
 use oxiguitar_render::Raster;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
 
 use crate::canvas::{Sheets, TILE};
+use crate::kept::Ink;
 
 /// The margin around the page, in points: a phone has no room for a sheet's.
 const MARGIN: f32 = 10.0;
@@ -35,9 +36,68 @@ pub(crate) fn paper_width() -> f32 {
     Paper::default().size().0
 }
 
-/// The colours of a dark or a light page.
-pub(crate) fn theme(dark: bool) -> &'static Theme {
-    if dark { &Theme::DARK } else { &Theme::LIGHT }
+/// What a page is drawn in.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Colours {
+    pub(crate) dark: bool,
+    pub(crate) ink: Ink,
+}
+
+impl Colours {
+    /// The colours of everything the file gives none.
+    pub(crate) fn theme(self) -> &'static Theme {
+        const WHITE: Rgba = Rgba::rgb(0xff, 0xff, 0xff);
+        /// [`Theme::PRINT`] the other way round.
+        const NIGHT: Theme = Theme {
+            ink: WHITE,
+            page: Rgba::rgb(0, 0, 0),
+            accent: WHITE,
+            muted: WHITE,
+            warning: Theme::PRINT.warning,
+        };
+        match (self.ink, self.dark) {
+            (Ink::Off, false) => &Theme::LIGHT,
+            (Ink::Off, true) => &Theme::DARK,
+            // Grey hardly shows on eInk: as on paper, everything is black.
+            (_, false) => &Theme::PRINT,
+            (_, true) => &NIGHT,
+        }
+    }
+}
+
+/// The sheets without a colour of the file's own: what has one is in ink, and
+/// the tints that lie under some bars are left out.
+fn plain(sheets: &Sheets) -> Sheets {
+    let ink = |paint: &mut Paint| {
+        if matches!(paint, Paint::Custom(_)) {
+            *paint = Paint::Ink;
+        }
+    };
+    let lists = sheets.lists.iter().map(|list| DisplayList {
+        items: (list.items.iter())
+            .filter(
+                |item| !matches!(item, Item::Rect { paint: Paint::Custom(c), .. } if c.a < u8::MAX),
+            )
+            .cloned()
+            .map(|mut item| {
+                match &mut item {
+                    Item::Glyphs(run) => ink(&mut run.paint),
+                    Item::Line { paint, .. } | Item::Rect { paint, .. } => ink(paint),
+                    Item::Path { fill, stroke, .. } => {
+                        fill.iter_mut().for_each(ink);
+                        stroke.iter_mut().for_each(|(_, paint)| ink(paint));
+                    }
+                    Item::Image { .. } => {}
+                }
+                item
+            })
+            .collect(),
+        ..list.clone()
+    });
+    Sheets {
+        lists: Arc::new(lists.collect()),
+        rects: sheets.rects.clone(),
+    }
 }
 
 fn options(score: &Score, tracks: Vec<usize>, shape: Shape) -> Options {
@@ -75,7 +135,7 @@ pub(crate) enum Ask {
         id: u64,
         drawing: u64,
         scale: f32,
-        dark: bool,
+        colours: Colours,
         tiles: Vec<(u32, u32)>,
     },
 }
@@ -117,6 +177,8 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
     let meta = Metadata::bravura().expect("the bundled font's metadata reads");
     let mut raster = Raster::new();
     let mut sheets = Sheets::default();
+    // The same without colours, once they are asked for.
+    let mut uncoloured = None;
     let mut current = 0;
     let mut waiting = VecDeque::new();
     loop {
@@ -142,6 +204,7 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
             } => {
                 let made = engrave(&score, &fonts, &meta, &options(&score, tracks, shape));
                 sheets = Sheets::stack(made.pages);
+                uncoloured = None;
                 current = id;
                 tell(Tell::Engraved {
                     id,
@@ -153,12 +216,17 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
                 id,
                 drawing,
                 scale,
-                dark,
+                colours,
                 tiles,
             } if id == current => {
+                let sheets = if colours.ink == Ink::Mono {
+                    uncoloured.get_or_insert_with(|| plain(&sheets))
+                } else {
+                    &sheets
+                };
                 for at in tiles {
                     if let Some(drawn) =
-                        sheets.draw_tile(&mut raster, &fonts, theme(dark), at.0, at.1, scale)
+                        sheets.draw_tile(&mut raster, &fonts, colours.theme(), at.0, at.1, scale)
                     {
                         // Copied here, so the window's thread only passes it on.
                         let pixels = SharedPixelBuffer::clone_from_slice(drawn.data(), TILE, TILE);
@@ -192,12 +260,12 @@ mod tests {
         }
     }
 
-    fn tiles(id: u64, dark: bool) -> Ask {
+    fn tiles(id: u64, colours: Colours) -> Ask {
         Ask::Tiles {
             id,
             drawing: 70 + id,
             scale: 1.0,
-            dark,
+            colours,
             tiles: vec![(0, 0)],
         }
     }
@@ -206,7 +274,7 @@ mod tests {
     fn only_the_newest_request_counts() {
         let queue = |asks: Vec<Ask>| VecDeque::from(asks);
         let engraving = |id| engraving(id, Shape::Vertical(400.0));
-        let tiles = |id| tiles(id, false);
+        let tiles = |id| tiles(id, Colours::default());
         assert!(outdated(&tiles(1), &queue(vec![tiles(1)])));
         assert!(outdated(&tiles(1), &queue(vec![engraving(2)])));
         assert!(outdated(
@@ -230,9 +298,14 @@ mod tests {
         };
         assert_eq!(sheets.size().0, 400.0, "as wide as asked");
         // Tiles of an engraving that is gone are left out.
-        page.send(tiles(6, false)).unwrap();
-        for (dark, colour) in [(false, Theme::LIGHT.page), (true, Theme::DARK.page)] {
-            page.send(tiles(7, dark)).unwrap();
+        page.send(tiles(6, Colours::default())).unwrap();
+        for (dark, ink, colour) in [
+            (false, Ink::Off, Theme::LIGHT.page),
+            (true, Ink::Off, Theme::DARK.page),
+            (false, Ink::Colour, Rgba::rgb(255, 255, 255)),
+            (true, Ink::Mono, Rgba::rgb(0, 0, 0)),
+        ] {
+            page.send(tiles(7, Colours { dark, ink })).unwrap();
             let Ok(Tell::Tile {
                 drawing: 77,
                 at,
@@ -247,6 +320,48 @@ mod tests {
                 Rgba8Pixel::new(colour.r, colour.g, colour.b, 255)
             );
         }
+    }
+
+    #[test]
+    fn a_monochrome_page_has_no_colour_but_the_edges_grey() {
+        let mut score = (*crate::testing::song("song.gp").score).clone();
+        let red = oxiguitar_model::Color { r: 220, g: 0, b: 0 };
+        score.master_bars[0].bar_fill = Some(red);
+        score.master_bars[1].bar_color = Some(red);
+        let (to, told) = channel();
+        let page = start(move |t| {
+            let _ = to.send(t);
+        });
+        page.send(Ask::Engrave {
+            id: 1,
+            score: Arc::new(score),
+            tracks: vec![0],
+            shape: Shape::Vertical(400.0),
+        })
+        .unwrap();
+        assert!(matches!(told.recv(), Ok(Tell::Engraved { .. })));
+        let drawn = |ink| {
+            let colours = Colours { dark: false, ink };
+            page.send(tiles(1, colours)).unwrap();
+            let Ok(Tell::Tile { pixels, .. }) = told.recv() else {
+                panic!("no tile");
+            };
+            pixels
+        };
+        let coloured = |pixels: &SharedPixelBuffer<Rgba8Pixel>| {
+            let differs = |p: &&Rgba8Pixel| p.r.abs_diff(p.g).max(p.g.abs_diff(p.b)) > 2;
+            pixels.as_slice().iter().filter(differs).count()
+        };
+        assert!(coloured(&drawn(Ink::Colour)) > 1000, "the file's colours");
+        let mono = drawn(Ink::Mono);
+        assert_eq!(coloured(&mono), 0);
+        // The tile reaches further than the page.
+        let page: Vec<u8> = (mono.as_slice().iter())
+            .filter(|p| p.a == 255)
+            .map(|p| p.r)
+            .collect();
+        let paper = page.iter().filter(|p| **p == 255).count();
+        assert!(paper > page.len() * 8 / 10, "no tint is left as grey");
     }
 
     #[test]
