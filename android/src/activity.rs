@@ -13,7 +13,7 @@ use android_activity::AndroidApp;
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::jint;
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
-use oxiguitar_mobile::{File, System, back, opened, run};
+use oxiguitar_mobile::{File, System, back, opened, run, silence};
 
 /// Where Android starts the program, on a thread of its own.
 #[unsafe(no_mangle)]
@@ -32,15 +32,17 @@ fn system(app: AndroidApp) -> Result<System, String> {
         .internal_data_path()
         .ok_or("Android gave no data folder")?;
     copy_assets(&app, &data).map_err(|e| format!("the APK's files can't be copied: {e}"))?;
-    let (back, reader, forgetter) = (app.clone(), app.clone(), app.clone());
+    let (picker, back) = (app.clone(), app.clone());
+    let (reader, forgetter) = (app.clone(), app.clone());
     Ok(System {
         cache: data.with_file_name("cache"),
         data,
-        pick: Box::new(move || pick(&app)),
+        pick: Box::new(move || pick(&picker)),
         covered: Box::new(move |over| over_page(&back, over)),
         read: Arc::new(move |address| read(&reader, address)),
         forget: Box::new(move |address| forget(&forgetter, address)),
         output: Arc::new(crate::audio::open),
+        sounding: Box::new(move |on| sounding(&app, on)),
     })
 }
 
@@ -145,6 +147,29 @@ fn forget(app: &AndroidApp, address: &str) {
     if let Err(e) = told {
         eprintln!("not forgotten: {e}");
     }
+}
+
+/// Tells Android that the app is about to sound, or has stopped. Whether it
+/// may.
+fn sounding(app: &AndroidApp, on: bool) -> bool {
+    with_activity(app, |env, activity| {
+        let on = [JValue::Bool(on)];
+        env.call_method(activity, jni_str!("sounding"), jni_sig!("(Z)Z"), &on)?
+            .z()
+    })
+    .unwrap_or_else(|e| {
+        eprintln!("not sounding: {e}");
+        false
+    })
+}
+
+/// `MainActivity.silence`: the sound has to stop.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_silence<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+) {
+    silence();
 }
 
 /// Whether Back is for the app, to close what is over the page.

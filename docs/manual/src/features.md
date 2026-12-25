@@ -32,5 +32,7 @@ button there too.
 | Loop: the cursor's line of music, or the one at the top of the page, with two ends to drag | `a_loop_starts_as_a_line_and_its_ends_can_be_dragged` |
 | Speed from 25 to 200 %, in steps of 5; a tap on the number is back to 100 | `plays_slower_and_faster` |
 | Count-in and metronome | `counts_in_and_clicks_with_the_music` |
-| The output is open only while something sounds, and stops when the app is left | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
+| The output is open only while something sounds, and stops when the app is left or the screen is turned off | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
+| A call, another player and unplugged headphones stop the sound; it isn't started again by itself. The screen stays on while it plays | `sounds_only_while_the_system_lets_it` |
+| Headphones that are plugged in take the sound over | `the_sound_goes_on_through_another_output` |
 | Coming back, also after the system ended the app, shows the same song, track and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |

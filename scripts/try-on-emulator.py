@@ -285,6 +285,53 @@ def practice():
     push("practice")
 
 
+def stands_still():
+    first = cursor(shot("now"))
+    time.sleep(1.5)
+    return first is not None and first == cursor(shot("now"))
+
+
+def interrupted():
+    """What stops the sound, on a phone that plays."""
+    expect("has the sound to itself", APP in shell("dumpsys audio").split("Audio Focus stack")[-1][:2000])
+    lock = r"SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager'"
+    expect("keeps the screen on while it plays", re.search(lock, shell("dumpsys power")))
+
+    # Only the system may say this, and root.
+    shell("am broadcast -a android.media.AUDIO_BECOMING_NOISY")
+    time.sleep(1)
+    expect("unplugging the headphones stops it", stands_still())
+    expect("lets the screen turn off when it is silent", not re.search(lock, shell("dumpsys power")))
+
+    push("play")
+    time.sleep(2)
+    expect("plays again", not stands_still())
+    adb("emu", "gsm", "call", "5550100")
+    time.sleep(4)
+    shot("6-call")
+    adb("emu", "gsm", "cancel", "5550100")
+    time.sleep(3)
+    expect("a call stops it", stands_still())
+
+    push("play")
+    time.sleep(2)
+    shell("input keyevent POWER")
+    time.sleep(3)
+    shell("input keyevent WAKEUP")
+    shell("wm dismiss-keyguard")
+    time.sleep(3)
+    expect("turning the screen off stops it", stands_still())
+
+    push("play")
+    time.sleep(2)
+    shell("input keyevent HOME")
+    time.sleep(2)
+    start()
+    time.sleep(3)
+    shot("6-left")
+    expect("leaving the app stops it", stands_still())
+
+
 def playing():
     """The player, on the phone's own output."""
     expect("opens a song to play", hand_over("band.mid"))
@@ -311,13 +358,7 @@ def playing():
     time.sleep(2)
     expect("plays on from there", cursor(shot("6-playing-there"))[1] >= moved[1] - 5)
     practice()
-    shell("input keyevent HOME")
-    time.sleep(2)
-    start()
-    time.sleep(3)
-    left = shot("6-left")
-    time.sleep(1)
-    expect("stops when the app is left", cursor(left) and cursor(left) == cursor(shot("now")))
+    interrupted()
 
 
 def coming_back():

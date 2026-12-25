@@ -65,6 +65,7 @@ fn main() {
         read: Arc::new(|address| std::fs::read(address).ok()),
         forget: Box::new(|_| {}),
         output: Arc::new(silence),
+        sounding: Box::new(|_| true),
     })
     .expect("the window runs");
 }

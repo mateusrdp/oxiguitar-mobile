@@ -5,15 +5,22 @@ package io.github.mateusrdp.oxiguitar;
 
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
+import android.content.BroadcastReceiver;
 import android.content.ContentResolver;
+import android.content.Context;
 import android.content.Intent;
+import android.content.IntentFilter;
 import android.database.Cursor;
 import android.graphics.Insets;
+import android.media.AudioAttributes;
+import android.media.AudioFocusRequest;
+import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.WindowInsets;
+import android.view.WindowManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
@@ -22,8 +29,8 @@ import java.io.InputStream;
 
 /**
  * The activity, with what Android only tells an activity's own methods: the
- * document that was picked or that another app opens with this one, and how
- * much of the window the system's bars cover. Everything else is native.
+ * document that was picked or that another app opens with this one, how much
+ * of the window the system's bars cover, and when the sound has to stop. Everything else is native.
  */
 public class MainActivity extends NativeActivity {
     private static final int OPEN = 1;
@@ -47,6 +54,36 @@ public class MainActivity extends NativeActivity {
     /** Back was used while something was open over the page. */
     private static native void back();
 
+    /** Another app needs to be heard, or the headphones are gone. */
+    private static native void silence();
+
+    /**
+     * What keeps the sound to when it is wanted. Another app that takes the
+     * sound over, or a call, stops it; it isn't started again by itself. One
+     * that only makes a short noise over it, such as a notification, has
+     * Android lower it meanwhile.
+     */
+    private final AudioFocusRequest focus =
+            new AudioFocusRequest.Builder(AudioManager.AUDIOFOCUS_GAIN)
+                    .setAudioAttributes(new AudioAttributes.Builder()
+                            .setUsage(AudioAttributes.USAGE_MEDIA)
+                            .setContentType(AudioAttributes.CONTENT_TYPE_MUSIC)
+                            .build())
+                    .setOnAudioFocusChangeListener(change -> {
+                        if (change == AudioManager.AUDIOFOCUS_LOSS
+                                || change == AudioManager.AUDIOFOCUS_LOSS_TRANSIENT) {
+                            silence();
+                        }
+                    })
+                    .build();
+    /** Android says it before the sound moves from the headphones to the speaker. */
+    private final BroadcastReceiver unplugged = new BroadcastReceiver() {
+        @Override
+        public void onReceive(Context context, Intent intent) {
+            silence();
+        }
+    };
+
     /** Whether something is open over the page, for Back. */
     private boolean over;
     /** The {@link Back} registered, if any: Android 13's, so no field can have its type. */
@@ -55,6 +92,8 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onCreate(Bundle saved) {
         super.onCreate(saved);
+        // The volume keys are for the player, also while it is silent.
+        setVolumeControlStream(AudioManager.STREAM_MUSIC);
         getWindow().getDecorView().setOnApplyWindowInsetsListener((view, insets) -> {
             tell(insets);
             return view.onApplyWindowInsets(insets);
@@ -121,6 +160,32 @@ public class MainActivity extends NativeActivity {
         } else {
             super.onBackPressed();
         }
+    }
+
+    /**
+     * The app is about to sound, or has stopped. Whether it may: not during a
+     * call. Called from the native thread.
+     */
+    public boolean sounding(boolean on) {
+        AudioManager audio = getSystemService(AudioManager.class);
+        if (on) {
+            if (audio.requestAudioFocus(focus) != AudioManager.AUDIOFOCUS_REQUEST_GRANTED) {
+                return false;
+            }
+            registerReceiver(unplugged, new IntentFilter(AudioManager.ACTION_AUDIO_BECOMING_NOISY));
+        } else {
+            unregisterReceiver(unplugged);
+            audio.abandonAudioFocusRequest(focus);
+        }
+        // Whoever plays along has no hand free to keep the screen on.
+        runOnUiThread(() -> {
+            if (on) {
+                getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            } else {
+                getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+        return true;
     }
 
     /** Shows Android's document picker. Called from the native thread. */

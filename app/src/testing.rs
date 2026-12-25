@@ -58,12 +58,18 @@ pub(crate) struct App {
     /// What the app last said of [`System::covered`].
     pub(crate) covered: Rc<Cell<bool>>,
     pub(crate) speaker: Speaker,
+    /// Whether the system lets the app sound, and what the app last said of
+    /// [`System::sounding`].
+    pub(crate) may_sound: Rc<Cell<bool>>,
+    pub(crate) sounding: Rc<Cell<Option<bool>>>,
 }
 
 impl App {
     pub(crate) fn new(data: &Path) -> App {
         let covered = Rc::new(Cell::new(false));
         let speaker = Speaker::default();
+        let may_sound = Rc::new(Cell::new(true));
+        let sounding = Rc::new(Cell::new(None));
         let system = System {
             data: data.to_owned(),
             cache: data.join("cache"),
@@ -75,6 +81,16 @@ impl App {
             read: Arc::new(|address| (address == "there").then(|| b"changed since".to_vec())),
             forget: Box::new(|_| {}),
             output: speaker.output(),
+            sounding: Box::new({
+                let (may, said) = (may_sound.clone(), sounding.clone());
+                move |on| {
+                    let may = may.get() || !on;
+                    if may {
+                        said.set(Some(on));
+                    }
+                    may
+                }
+            }),
         };
         let parse = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
         let ui = window(system, kept::load(data), parse, Box::new(prepare)).unwrap();
@@ -84,6 +100,8 @@ impl App {
             ui,
             covered,
             speaker,
+            may_sound,
+            sounding,
         }
     }
 
