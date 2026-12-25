@@ -373,9 +373,6 @@ def main():
             pinch()
             time.sleep(3)
             zoomed = shot("4-pinched")
-        print("\n".join(line[-300:] for line in adb("logcat", "-d", "-s", "RustStdoutStderr:V").splitlines() if "PROBE" in line)[-12000:])
-        print(shell("getevent -pl")[:3000])
-        print(shell("dumpsys input | grep -A60 -i 'RecentQueue'")[-9000:])
         expect("two fingers are not a tap", cursor(zoomed) is None)
         expect("zooms with a pinch", changed(scrolled, zoomed) > 0.02 and page_part(zoomed) > 0.4)
     else:
