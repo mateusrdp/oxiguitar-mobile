@@ -866,7 +866,8 @@ mod tests {
     fn a_pinch_zooms_and_is_not_a_tap() {
         use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
         // At once, as a slow phone hands it over, and as slow fingers do it.
-        for pause in [0, 30, 120] {
+        // Fingers that land together may also rest before they move.
+        for (pause, rest) in [(0, 0), (30, 0), (120, 0), (0, 200), (30, 200)] {
             on_window_thread(move || {
                 let app = App::new(&folder("pinch"));
                 app.open("song.gp");
@@ -881,6 +882,7 @@ mod tests {
                     app.touch(id, 200.0, y, Started);
                     wait();
                 }
+                app.wait(rest);
                 for step in 1..10 {
                     for (id, y) in fingers(50.0 + 10.0 * step as f32) {
                         app.touch(id, 200.0, y, Moved);
@@ -894,8 +896,14 @@ mod tests {
                 app.until("the page is drawn again", is_drawn);
                 let (s, _) = HERE.with_borrow(Clone::clone).unwrap();
                 let zoom = s.borrow().view.zoom;
-                assert!(zoom > 1.5, "zoom {zoom} with {pause} ms between moves");
-                assert!(!app.ui.get_cursor().shown, "a tap, at {pause} ms");
+                assert!(
+                    zoom > 1.5,
+                    "zoom {zoom} with {pause} ms between moves, {rest} ms before"
+                );
+                assert!(
+                    !app.ui.get_cursor().shown,
+                    "a tap, at {pause} and {rest} ms"
+                );
             });
         }
     }
