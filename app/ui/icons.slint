@@ -1,0 +1,26 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+// The app's icons, as lines on a 24 x 24 grid: the renderer draws them sharp
+// at any density, and no picture has to be decoded.
+export global Icons {
+    out property <string> folder: "M3 19 V5 H9 L11 7.5 H21 V19 Z";
+    out property <string> tracks: "M9 6 H21 M9 12 H21 M9 18 H21 M3.5 6 H4.5 M3.5 12 H4.5 M3.5 18 H4.5";
+    out property <string> page: "M5 3 H19 V21 H5 Z M8.5 8 H15.5 M8.5 12 H15.5 M8.5 16 H15.5";
+    out property <string> moon: "M20.5 14 A8.7 8.7 0 1 1 10 3.5 A7 7 0 0 0 20.5 14 Z";
+    out property <string> check: "M5 12.5 L10 17.5 L19 7";
+    out property <string> up: "M6 15 L12 9 L18 15";
+    out property <string> down: "M6 9 L12 15 L18 9";
+    out property <string> left: "M15 6 L9 12 L15 18";
+    out property <string> right: "M9 6 L15 12 L9 18";
+}
+
+export component Icon inherits Path {
+    width: 24px;
+    height: 24px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: white;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+}

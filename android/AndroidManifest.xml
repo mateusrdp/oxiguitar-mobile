@@ -13,6 +13,7 @@
         android:hasCode="true"
         android:allowBackup="false"
         android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true"
         android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
         <!-- Rotation and the like reach the window as a new size: the activity
              isn't made again. One activity, however a file is opened: the

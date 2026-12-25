@@ -11,7 +11,7 @@ use std::sync::mpsc::{Receiver, Sender, channel};
 
 use oxiguitar_display::smufl::Metadata;
 use oxiguitar_display::{FontSet, Theme};
-use oxiguitar_layout::{Layout, Options, engrave};
+use oxiguitar_layout::{Hits, Layout, Options, Paper, default_notation, engrave};
 use oxiguitar_model::Score;
 use oxiguitar_render::Raster;
 use slint::{Rgba8Pixel, SharedPixelBuffer};
@@ -21,18 +21,62 @@ use crate::canvas::{Sheets, TILE};
 /// The margin around the page, in points: a phone has no room for a sheet's.
 const MARGIN: f32 = 10.0;
 
+/// How the bars are laid out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum Shape {
+    /// On sheets of paper, one below the other.
+    Pages,
+    /// On one long sheet this many points wide.
+    Vertical(f32),
+}
+
+/// The width of a sheet of [`Shape::Pages`], in points.
+pub(crate) fn paper_width() -> f32 {
+    Paper::default().size().0
+}
+
+/// The colours of a dark or a light page.
+pub(crate) fn theme(dark: bool) -> &'static Theme {
+    if dark { &Theme::DARK } else { &Theme::LIGHT }
+}
+
+fn options(score: &Score, track: usize, shape: Shape) -> Options {
+    let base = Options {
+        tracks: vec![track],
+        // As the desktop: tablature where there is one, else the staff.
+        notation: (score.tracks.get(track))
+            .map(|t| (track, default_notation(t)))
+            .into_iter()
+            .collect(),
+        ..Options::default()
+    };
+    match shape {
+        Shape::Pages => base.with_paper(Paper::default()),
+        Shape::Vertical(width) => Options {
+            layout: Layout::Vertical,
+            screen_width: width,
+            margin: MARGIN,
+            ..base
+        },
+    }
+}
+
 /// What the window asks for.
 pub(crate) enum Ask {
-    /// Engrave the score, `width` points wide. `id` names the engraving.
+    /// Engrave one track of the score. `id` names the engraving.
     Engrave {
         id: u64,
         score: Arc<Score>,
-        width: f32,
+        track: usize,
+        shape: Shape,
     },
-    /// Draw tiles of engraving `id`, at `scale` pixels per point.
+    /// Draw tiles of engraving `id`, at `scale` pixels per point. `drawing`
+    /// comes back with each: tiles of another scale or theme are not mixed.
     Tiles {
         id: u64,
+        drawing: u64,
         scale: f32,
+        dark: bool,
         tiles: Vec<(u32, u32)>,
     },
 }
@@ -40,10 +84,10 @@ pub(crate) enum Ask {
 /// What the thread answers.
 pub(crate) enum Tell {
     /// Engraving `id` is done.
-    Engraved { id: u64, sheets: Sheets },
+    Engraved { id: u64, sheets: Sheets, hits: Hits },
     /// One tile of it.
     Tile {
-        id: u64,
+        drawing: u64,
         at: (u32, u32),
         pixels: SharedPixelBuffer<Rgba8Pixel>,
     },
@@ -91,28 +135,39 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
             continue;
         }
         match ask {
-            Ask::Engrave { id, score, width } => {
-                let options = Options {
-                    layout: Layout::Vertical,
-                    screen_width: width,
-                    margin: MARGIN,
-                    ..Options::default()
-                };
-                sheets = Sheets::stack(engrave(&score, &fonts, &meta, &options).pages);
+            Ask::Engrave {
+                id,
+                score,
+                track,
+                shape,
+            } => {
+                let made = engrave(&score, &fonts, &meta, &options(&score, track, shape));
+                sheets = Sheets::stack(made.pages);
                 current = id;
                 tell(Tell::Engraved {
                     id,
                     sheets: sheets.clone(),
+                    hits: made.hits,
                 });
             }
-            Ask::Tiles { id, scale, tiles } if id == current => {
+            Ask::Tiles {
+                id,
+                drawing,
+                scale,
+                dark,
+                tiles,
+            } if id == current => {
                 for at in tiles {
                     if let Some(drawn) =
-                        sheets.draw_tile(&mut raster, &fonts, &Theme::LIGHT, at.0, at.1, scale)
+                        sheets.draw_tile(&mut raster, &fonts, theme(dark), at.0, at.1, scale)
                     {
                         // Copied here, so the window's thread only passes it on.
                         let pixels = SharedPixelBuffer::clone_from_slice(drawn.data(), TILE, TILE);
-                        tell(Tell::Tile { id, at, pixels });
+                        tell(Tell::Tile {
+                            drawing,
+                            at,
+                            pixels,
+                        });
                     }
                     waiting.extend(from.try_iter());
                     if !waiting.is_empty() {
@@ -129,18 +184,21 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
 mod tests {
     use super::*;
 
-    fn engraving(id: u64) -> Ask {
+    fn engraving(id: u64, shape: Shape) -> Ask {
         Ask::Engrave {
             id,
             score: Arc::default(),
-            width: 400.0,
+            track: 0,
+            shape,
         }
     }
 
-    fn tiles(id: u64) -> Ask {
+    fn tiles(id: u64, dark: bool) -> Ask {
         Ask::Tiles {
             id,
+            drawing: 70 + id,
             scale: 1.0,
+            dark,
             tiles: vec![(0, 0)],
         }
     }
@@ -148,6 +206,8 @@ mod tests {
     #[test]
     fn only_the_newest_request_counts() {
         let queue = |asks: Vec<Ask>| VecDeque::from(asks);
+        let engraving = |id| engraving(id, Shape::Vertical(400.0));
+        let tiles = |id| tiles(id, false);
         assert!(outdated(&tiles(1), &queue(vec![tiles(1)])));
         assert!(outdated(&tiles(1), &queue(vec![engraving(2)])));
         assert!(outdated(
@@ -165,18 +225,46 @@ mod tests {
         let page = start(move |t| {
             let _ = to.send(t);
         });
-        page.send(engraving(7)).unwrap();
-        let Ok(Tell::Engraved { id: 7, sheets }) = told.recv() else {
+        page.send(engraving(7, Shape::Vertical(400.0))).unwrap();
+        let Ok(Tell::Engraved { id: 7, sheets, .. }) = told.recv() else {
             panic!("no engraving");
         };
         assert_eq!(sheets.size().0, 400.0, "as wide as asked");
         // Tiles of an engraving that is gone are left out.
-        page.send(tiles(6)).unwrap();
-        page.send(tiles(7)).unwrap();
-        let Ok(Tell::Tile { id: 7, at, pixels }) = told.recv() else {
-            panic!("no tile");
+        page.send(tiles(6, false)).unwrap();
+        for (dark, colour) in [(false, Theme::LIGHT.page), (true, Theme::DARK.page)] {
+            page.send(tiles(7, dark)).unwrap();
+            let Ok(Tell::Tile {
+                drawing: 77,
+                at,
+                pixels,
+            }) = told.recv()
+            else {
+                panic!("no tile");
+            };
+            assert_eq!((at, pixels.width(), pixels.height()), ((0, 0), TILE, TILE));
+            assert_eq!(
+                pixels.as_slice()[0],
+                Rgba8Pixel::new(colour.r, colour.g, colour.b, 255)
+            );
+        }
+    }
+
+    #[test]
+    fn a_page_shows_one_track_on_paper_or_on_one_long_sheet() {
+        let score = crate::testing::song("song.gp").score;
+        let made = |shape| {
+            let (fonts, meta) = (FontSet::bundled(), Metadata::bravura().unwrap());
+            engrave(&score, &fonts, &meta, &options(&score, 1, shape))
         };
-        assert_eq!((at, pixels.width(), pixels.height()), ((0, 0), TILE, TILE));
-        assert_eq!(pixels.as_slice()[0], Rgba8Pixel::new(255, 255, 255, 255));
+        let pages = made(Shape::Pages);
+        assert!(pages.pages.len() > 1, "{} pages", pages.pages.len());
+        assert_eq!(pages.pages[0].width, paper_width());
+        let long = made(Shape::Vertical(300.0));
+        assert_eq!((long.pages.len(), long.pages[0].width), (1, 300.0));
+        for made in [pages, long] {
+            let mut staves = made.hits.systems.iter().flat_map(|s| &s.staves);
+            assert!(staves.all(|s| s.track == 1 && s.tablature.is_some()));
+        }
     }
 }

@@ -14,6 +14,8 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
 import android.view.WindowInsets;
+import android.window.OnBackInvokedCallback;
+import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
@@ -40,6 +42,14 @@ public class MainActivity extends NativeActivity {
 
     /** How much the system's bars and the cut-outs cover, in pixels. */
     private static native void covered(int left, int top, int right, int bottom);
+
+    /** Back was used while something was open over the page. */
+    private static native void back();
+
+    /** Whether something is open over the page, for Back. */
+    private boolean over;
+    /** The {@link Back} registered, if any: Android 13's, so no field can have its type. */
+    private Object back;
 
     @Override
     protected void onCreate(Bundle saved) {
@@ -69,6 +79,46 @@ public class MainActivity extends NativeActivity {
         } else {
             covered(insets.getSystemWindowInsetLeft(), insets.getSystemWindowInsetTop(),
                     insets.getSystemWindowInsetRight(), insets.getSystemWindowInsetBottom());
+        }
+    }
+
+    /** Something is open over the page, or no longer is. Called from the native thread. */
+    public void overPage(boolean now) {
+        runOnUiThread(() -> {
+            if (over == now) {
+                return;
+            }
+            over = now;
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                // Android asks before Back is used, to show where it leads:
+                // only what is registered then is called.
+                OnBackInvokedDispatcher backs = getOnBackInvokedDispatcher();
+                if (now) {
+                    Back mine = new Back();
+                    back = mine;
+                    backs.registerOnBackInvokedCallback(
+                            OnBackInvokedDispatcher.PRIORITY_DEFAULT, mine);
+                } else {
+                    backs.unregisterOnBackInvokedCallback((OnBackInvokedCallback) back);
+                }
+            }
+        });
+    }
+
+    private static final class Back implements OnBackInvokedCallback {
+        @Override
+        public void onBackInvoked() {
+            back();
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation") // The only one before Android 13.
+    public void onBackPressed() {
+        if (over) {
+            back();
+        } else {
+            super.onBackPressed();
         }
     }
 

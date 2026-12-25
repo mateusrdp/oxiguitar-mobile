@@ -1,0 +1,106 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+import { Icon, Icons } from "icons.slint";
+
+export global Look {
+    out property <color> behind: #0e0f11;
+    out property <color> bar: #2b2c30;
+    out property <color> pressed: #ffffff20;
+    out property <color> on: #8ab4f8;
+    out property <color> text: #e8eaed;
+    out property <color> faint: #9aa0a6;
+    // The least a thumb hits without looking.
+    out property <length> touch: 52px;
+}
+
+// A button that is only its icon. `on` is for those that switch something.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    // What it does, for screen readers and tests: never drawn.
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> filled;
+    in property <length> size: 24px;
+    in property <bool> enabled: true;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { touch.clicked(); }
+
+    width: Look.touch;
+    height: Look.touch;
+    border-radius: 8px;
+    background: touch.pressed ? Look.pressed : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        commands: root.icon;
+        stroke: root.on ? Look.on : Look.text;
+        fill: root.filled ? self.stroke : transparent;
+    }
+
+    touch := TouchArea { enabled: root.enabled; }
+}
+
+// One line of a list: a name, and whether it is the chosen one.
+export component Line inherits Rectangle {
+    in property <string> text;
+    in property <bool> chosen;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.chosen;
+    accessible-action-default => { touch.clicked(); }
+
+    height: Look.touch;
+    background: touch.pressed ? Look.pressed : transparent;
+
+    touch := TouchArea { }
+
+    Text {
+        x: 20px;
+        width: parent.width - 72px;
+        height: 100%;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.text;
+        font-size: 16px;
+        color: root.chosen ? Look.on : Look.text;
+    }
+
+    if root.chosen: Icon {
+        x: parent.width - 40px;
+        y: (parent.height - self.height) / 2;
+        commands: Icons.check;
+        stroke: Look.on;
+    }
+}
+
+// Lines that scroll when there are more than fit.
+export component Lines inherits Flickable {
+    in property <[string]> names;
+    in property <int> chosen: -1;
+    callback picked(int);
+
+    // Where the list starts: with the chosen line in sight.
+    init => {
+        self.content-y = -clamp((root.chosen - 1) * Look.touch, 0px, max(0px, self.content-height - self.height));
+    }
+    content-height: root.names.length * Look.touch;
+
+    for name[i] in root.names: Line {
+        y: i * Look.touch;
+        width: root.width;
+        text: name;
+        chosen: i == root.chosen;
+        clicked => { root.picked(i); }
+    }
+}
