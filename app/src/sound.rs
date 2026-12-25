@@ -81,7 +81,6 @@ pub(crate) enum FromSound {
     Ready {
         song: Of,
         control: Control,
-        timeline: Arc<Timeline>,
         silent: Vec<String>,
     },
     /// The output is open.
@@ -252,7 +251,6 @@ impl Thread {
         (self.tell)(FromSound::Ready {
             song,
             control,
-            timeline: Arc::new(ready.timeline),
             silent: ready.silent,
         });
         Ok(())

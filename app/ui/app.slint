@@ -94,6 +94,8 @@ export component AppWindow inherits Window {
 
     // Whether it plays, or is about to.
     in property <bool> playing;
+    // Whether the page goes on by itself, without a sound.
+    in property <bool> scrolling;
     in property <Cursor> cursor;
     // The bars played over and over, a stretch for each line of music.
     in property <[Stretch]> loop;
@@ -118,6 +120,7 @@ export component AppWindow inherits Window {
     callback switch-dark();
     callback switch-awake();
     callback play();
+    callback scroll();
     // A set was picked, or no longer, for one of its kinds, in their order.
     callback pick-sound(int, int);
     callback remove-sound(int);
@@ -131,15 +134,15 @@ export component AppWindow inherits Window {
     callback change-speed(int);
     // A point of the page was tapped, in the pixels of `cursor` and `live`.
     callback tapped(length, length);
-    // The screen can show another frame while it plays.
+    // The screen can show another frame while it plays or scrolls.
     callback frame();
     // A panel came or went: the system's Back closes one that is there.
     callback covered(bool);
 
     changed panel => { root.covered(self.panel != Panel.none); }
 
-    // Moves with every frame the screen shows, and only while it plays.
-    property <duration> tick: root.playing ? animation-tick() : 0ms;
+    // Moves with every frame the screen shows, and only while something does.
+    property <duration> tick: root.playing || root.scrolling ? animation-tick() : 0ms;
     changed tick => { root.frame(); }
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
@@ -303,7 +306,7 @@ export component AppWindow inherits Window {
 
         if root.has-document && root.bar: bar := Bar {
             wide: root.wide;
-            count: 6;
+            count: 7;
             x: root.wide ? parent.width - self.width : 0px;
             y: root.wide ? 0px : parent.height - self.height;
             width: root.wide ? Look.touch : parent.width;
@@ -354,6 +357,13 @@ export component AppWindow inherits Window {
             IconButton {
                 x: 5 * bar.step-x;
                 y: 5 * bar.step-y;
+                icon: root.scrolling ? Icons.pause : Icons.scroll;
+                label: root.scrolling ? "Stop scrolling" : "Scroll";
+                clicked => { root.scroll(); }
+            }
+            IconButton {
+                x: 6 * bar.step-x;
+                y: 6 * bar.step-y;
                 icon: root.playing ? Icons.pause : Icons.play;
                 filled: !root.playing;
                 label: root.playing ? "Pause" : "Play";

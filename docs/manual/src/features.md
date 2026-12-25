@@ -29,7 +29,9 @@ button there too.
 | Plays with nothing added: every instrument and the drums, with the MIDI plugin and a sound set the app comes with | `plays_every_track_with_the_sounds_the_app_comes_with`, `a_song_is_made_ready_once_and_the_output_opens_for_it` |
 | Play and pause from one button. The cursor follows the audio clock: it shows the beat that is heard | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_line_moves_with_the_time_between_columns`, `the_beat_heard_is_boxed_across_its_system`, `the_song_ends_and_plays_again_from_its_start` |
 | A tap on the page moves there, playing or not | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_cursor_waits_for_the_sound_after_a_jump` |
-| The page turns with the music, unless the user looks elsewhere | `the_page_turns_with_the_music_unless_the_user_looks_elsewhere`, `the_page_turns_only_near_an_edge` |
+| Scrolls by itself, from one button that is also its pause: as while it plays, with the song's tempos and repeats, the loop, the speed and the count-in, but without a sound. Nothing of the player is loaded and other apps' sound goes on | `scrolls_by_itself_without_a_sound`, `scrolls_through_repeats_and_tempos_and_ends`, `scrolling_pauses_in_the_pass_of_a_repeat_it_was_in`, `scrolling_counts_in_and_takes_the_speed_and_the_loop` |
+| Playing and scrolling go on from each other's place, one at a time | `playing_and_scrolling_take_over_from_each_other` |
+| The page turns with the music, with the next line in sight, unless the user looks elsewhere | `the_page_turns_with_the_music_unless_the_user_looks_elsewhere`, `the_page_turns_only_near_an_edge` |
 | Loop: the cursor's line of music, or the one at the top of the page, with two ends to drag | `a_loop_starts_as_a_line_and_its_ends_can_be_dragged` |
 | Speed from 25 to 200 %, in steps of 5; a tap on the number is back to 100 | `plays_slower_and_faster` |
 | Count-in and metronome | `counts_in_and_clicks_with_the_music` |

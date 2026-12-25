@@ -118,6 +118,10 @@ pub(crate) fn at(
     })
 }
 
+/// How far from an edge of the view the page turns, in pixels, and how far
+/// below its top the line of music then is.
+pub(crate) const MARGIN: f32 = 32.0;
+
 /// Where the view goes to keep the cursor in sight, as a page turns: the
 /// view at `view` (x, y, width, height), the cursor's line from `(x, top)`
 /// to `(x, bottom)`, all in the canvas's pixels. Turns only when the line
@@ -130,14 +134,13 @@ pub(crate) fn follow(
     bottom: f32,
 ) -> Option<(f32, f32)> {
     let (vx, vy, vw, vh) = view;
-    let margin = 32.0;
-    let nx = if x < vx + margin || x > vx + vw - margin {
-        (x - (vw * 0.15).max(margin)).max(0.0)
+    let nx = if x < vx + MARGIN || x > vx + vw - MARGIN {
+        (x - (vw * 0.15).max(MARGIN)).max(0.0)
     } else {
         vx
     };
     let ny = if top < vy || bottom > vy + vh {
-        (top - margin).max(0.0)
+        (top - MARGIN).max(0.0)
     } else {
         vy
     };

@@ -16,7 +16,8 @@ use crate::sound::{FromSound, Sound};
 use crate::sounds;
 use crate::ui::{Cursor, SoundSet, Stretch};
 
-/// Plays, or stops where it is.
+/// Plays, or stops where it is. A page that scrolls by itself goes on with the
+/// sound.
 pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
     if state.borrow().player.plays() {
         stop(state, ui);
@@ -44,23 +45,54 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
         sound.play(score, (s.opening, s.sounds_changed));
     }
     set_loading(&s, true);
-    // It goes to the cursor, wherever the page was scrolled to.
-    s.turned = None;
-    show_cursor(&s, ui);
-    ui.set_playing(true);
-    keep_awake(&mut s);
+    going(&mut s, ui);
 }
 
-/// Stops the sound, if there is any, with the cursor where it was heard.
+/// Has the page scroll by itself, as it does while the song plays but without
+/// a sound, or stops it where it is. A song that plays goes on so. Nothing of
+/// the sound is touched: another app's goes on, a backing track say.
+pub(super) fn scroll(state: &Shared, ui: &AppWindow) {
+    let scrolls = state.borrow().player.scrolls();
+    stop(state, ui);
+    let mut s = state.borrow_mut();
+    if !scrolls && s.document.is_some() {
+        s.player.scroll();
+        going(&mut s, ui);
+    }
+}
+
+/// It has just started, one way or the other.
+fn going(s: &mut State, ui: &AppWindow) {
+    // It goes to the cursor, wherever the page was scrolled to.
+    s.turned = None;
+    show_cursor(s, ui);
+    show_going(s, ui);
+}
+
+/// Shows whether it plays or scrolls.
+fn show_going(s: &mut State, ui: &AppWindow) {
+    ui.set_playing(s.player.plays());
+    ui.set_scrolling(s.player.scrolls());
+    keep_awake(s);
+}
+
+/// Stops the sound or the scrolling, if there is any, with the cursor where it
+/// was.
 pub(super) fn stop(state: &Shared, ui: &AppWindow) {
     let mut s = state.borrow_mut();
     if s.player.plays() {
         (s.sounding)(false);
     }
     s.player.pause();
-    ui.set_playing(false);
-    keep_awake(&mut s);
+    show_going(&mut s, ui);
     show_cursor(&s, ui);
+}
+
+/// Stops the sound, if there is any.
+pub(super) fn silence(state: &Shared, ui: &AppWindow) {
+    if state.borrow().player.plays() {
+        stop(state, ui);
+    }
 }
 
 /// The app is left: no sound, and nothing that keeps the phone awake.
@@ -153,12 +185,11 @@ fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
         FromSound::Ready {
             song,
             control,
-            timeline,
             silent,
         } => {
             // Of a song that isn't open any more: the next Play makes another.
             if song == (s.opening, s.sounds_changed) {
-                s.player.ready(control, timeline);
+                s.player.ready(control);
                 if !silent.is_empty() {
                     ui.set_message(silent.join(" ").into());
                 }
@@ -297,14 +328,16 @@ fn stretches(s: &State, (first, last): (usize, usize)) -> Vec<Stretch> {
         .collect()
 }
 
-/// A frame is about to be drawn while it plays.
+/// A frame is about to be drawn while it goes on.
 pub(super) fn frame(state: &Shared, ui: &AppWindow) {
     let turned = {
         let mut s = state.borrow_mut();
+        let played = s.player.plays();
         if s.player.frame() {
-            (s.sounding)(false);
-            ui.set_playing(false);
-            keep_awake(&mut s);
+            if played {
+                (s.sounding)(false);
+            }
+            show_going(&mut s, ui);
         }
         show_cursor(&s, ui).and_then(|at| turn(&mut s, ui, at))
     };
@@ -340,9 +373,23 @@ fn cursor_at(s: &State) -> Option<Cursor> {
     })
 }
 
-/// Where the view goes to keep the cursor in sight, if it has to. The user
-/// may look elsewhere meanwhile: the page then stays until the next line of
-/// music.
+/// How far down the page's pixels the line of music after the one of a bar
+/// ends.
+fn next_line(s: &State, bar: usize) -> Option<f32> {
+    let line = (s.hits.systems.iter()).position(|l| {
+        l.staves
+            .iter()
+            .any(|st| st.bars.iter().any(|b| b.bar == bar))
+    })?;
+    let next = s.hits.systems.get(line + 1)?;
+    let sheet = s.sheets.rects.get(next.sheet)?;
+    Some((sheet.y + next.staves.last()?.bottom) * s.px(s.size.0))
+}
+
+/// Where the view goes to keep the cursor in sight, if it has to. The next
+/// line of music is kept in sight too where the screen has room for both: who
+/// plays reads ahead. The user may look elsewhere meanwhile: the page then
+/// stays until the next line of music.
 fn turn(s: &mut State, ui: &AppWindow, cursor: Cursor) -> Option<(f32, f32)> {
     let view = (ui.get_view_x(), ui.get_view_y());
     let live = ui.get_live();
@@ -352,11 +399,16 @@ fn turn(s: &mut State, ui: &AppWindow, cursor: Cursor) -> Option<(f32, f32)> {
     {
         return None;
     }
+    let room = ui.get_view_height() / live - cursor::MARGIN;
+    let bottom = (s.player.at())
+        .and_then(|at| next_line(s, at.bar))
+        .filter(|next| next - cursor.top <= room)
+        .unwrap_or(cursor.top + cursor.height);
     let to = cursor::follow(
         (-view.0, -view.1, s.size.0, ui.get_view_height()),
         cursor.x * live,
         cursor.top * live,
-        (cursor.top + cursor.height) * live,
+        bottom * live,
     )
     .map(|(x, y)| {
         let most = |canvas: f32, view: f32| (canvas * live - view).max(0.0);

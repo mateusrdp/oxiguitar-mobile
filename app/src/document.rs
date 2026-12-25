@@ -11,6 +11,7 @@ use oxiguitar_model::Score;
 use oxiguitar_play::{Schedule, Timeline, plugin_source};
 
 use crate::kept;
+use crate::player::Times;
 use crate::sound::{CAPACITY, Prepared, RATE};
 
 /// An open file.
@@ -20,9 +21,19 @@ pub struct Document {
     pub name: String,
     /// What is in it.
     pub score: Arc<Score>,
+    /// When it plays.
+    pub(crate) times: Arc<Times>,
 }
 
 impl Document {
+    pub(crate) fn new(name: &str, score: Score) -> Document {
+        Document {
+            name: name.to_owned(),
+            times: Arc::new(Times::new(&score)),
+            score: Arc::new(score),
+        }
+    }
+
     /// What the window calls it: the song's title, or the file's name.
     #[must_use]
     pub fn title(&self) -> &str {
@@ -89,10 +100,7 @@ impl Reader {
         // spellings that differ from OxiGuitar's own are kept.
         oxiguitar_edit::finger_pitched(&mut score);
         oxiguitar_edit::plain_spellings(&mut score);
-        Ok(Document {
-            name: name.to_owned(),
-            score: Arc::new(score),
-        })
+        Ok(Document::new(name, score))
     }
 }
 
@@ -141,10 +149,7 @@ mod tests {
     #[test]
     fn a_song_without_a_title_goes_by_its_file() {
         let mut score = Score::new();
-        let named = |score: &Score| Document {
-            name: "riff.gp5".into(),
-            score: Arc::new(score.clone()),
-        };
+        let named = |score: &Score| Document::new("riff.gp5", score.clone());
         score.info.title = "  ".into();
         assert_eq!(named(&score).title(), "riff.gp5");
         score.info.title = "Riff".into();
@@ -157,10 +162,7 @@ mod tests {
         score.tracks = vec![Default::default(); 2];
         score.tracks[0].name = " ".into();
         score.tracks[1].name = "Bass ".into();
-        let document = Document {
-            name: "riff.gp5".into(),
-            score: Arc::new(score),
-        };
+        let document = Document::new("riff.gp5", score);
         assert_eq!(document.track_names().collect::<Vec<_>>(), ["1", "Bass"]);
     }
 }
