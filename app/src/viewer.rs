@@ -24,6 +24,7 @@ use crate::place::{self, Place};
 use crate::player::Player;
 use crate::recent::{File, Recent};
 use crate::sound::{Output, Prepare, Sound};
+use crate::sounds;
 use crate::ui::{AppWindow, Panel, Paper, Tile};
 
 /// Logical pixels per point of the vertical layout at 100 %: a phone is held closer than a desktop's
@@ -57,6 +58,10 @@ pub struct System {
     /// during a phone call, say. While it sounds, the system stops it with
     /// [`silence`].
     pub sounding: Box<dyn Fn(bool) -> bool>,
+    /// Asks the user for a sound set, a folder (`true`) or a file, and copies
+    /// it into an empty folder. It says so through [`adding`] and
+    /// [`sounds_added`].
+    pub pick_sounds: Box<dyn Fn(bool, PathBuf)>,
 }
 
 /// A file, or a sentence saying why there is none.
@@ -91,6 +96,40 @@ pub fn silence() {
     on_window(playing::stop);
 }
 
+/// The sound set called `name` is being copied: it can take minutes.
+pub fn adding(name: String) {
+    on_window(move |_, ui| {
+        // The sheet would hide it, and lists nothing new yet.
+        ui.set_panel(Panel::None);
+        ui.set_message(slint::format!("Adding {name}…"));
+    });
+}
+
+/// The sound set the user picked is in the folder that [`System::pick_sounds`]
+/// was given, under this name; or a sentence saying why it isn't.
+pub fn sounds_added(name: Result<String, String>) {
+    on_window(move |state, ui| {
+        let added = name.and_then(|name| {
+            let s = state.borrow();
+            let added = sounds::add(&s.data, &s.adding, &name);
+            eprintln!("sounds added: {name}: {added:?}");
+            added.map_err(|e| format!("{name} can't be used: {e}."))
+        });
+        let _ = std::fs::remove_dir_all(&state.borrow().adding);
+        match added {
+            Ok(()) => {
+                state.borrow_mut().sounds_changed += 1;
+                ui.set_message("".into());
+                playing::show_sounds(&state.borrow(), ui);
+                // To pick what it plays.
+                ui.set_panel(Panel::Sounds);
+                playing::play_again(state, ui);
+            }
+            Err(why) => ui.set_message(why.into()),
+        }
+    });
+}
+
 /// The user leaves the app, and the system may end it from now on without
 /// another word: stops the sound and remembers where the song is. Called on
 /// the window's thread.
@@ -105,6 +144,11 @@ pub fn leaving() {
 }
 
 struct State {
+    data: PathBuf,
+    /// Where a sound set is copied before it is known to be one.
+    adding: PathBuf,
+    /// Counts the changes of the sounds.
+    sounds_changed: u64,
     parse: Parse,
     read: ReadAgain,
     forget: Box<dyn Fn(&str)>,
@@ -150,6 +194,8 @@ struct State {
     /// The newest file being opened: an older one that takes longer to read
     /// doesn't replace it.
     opening: u64,
+    /// The message that a file is being opened, to take it back.
+    said: SharedString,
 }
 
 /// What an engraving is of: the same again needs no engraving.
@@ -235,6 +281,10 @@ pub(crate) fn window(
 ) -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(State {
+        recent: Recent::new(&system.data, settings.clone()),
+        data: system.data,
+        adding: system.cache.join("adding"),
+        sounds_changed: 0,
         parse,
         read: system.read,
         forget: system.forget,
@@ -244,7 +294,6 @@ pub(crate) fn window(
         sound: None,
         player: Player::new(),
         turned: None,
-        recent: Recent::new(&system.data, settings.clone()),
         view: kept::get(&settings, View::KEY),
         settings,
         document: None,
@@ -263,6 +312,7 @@ pub(crate) fn window(
         shown: Rc::default(),
         missing: Vec::new(),
         opening: 0,
+        said: SharedString::new(),
     }));
     ui.set_tiles(state.borrow().shown.clone().into());
     show_view(&state.borrow(), &ui);
@@ -271,6 +321,34 @@ pub(crate) fn window(
     ui.on_open(system.pick);
     ui.on_covered(system.covered);
     ui.on_view_changed(with(&state, &ui, ask_tiles));
+    ui.on_add_sound({
+        let (state, pick) = (state.clone(), system.pick_sounds);
+        move |folder| {
+            let into = state.borrow().adding.clone();
+            // What a copy that never ended left behind.
+            let _ = std::fs::remove_dir_all(&into);
+            pick(folder, into);
+        }
+    });
+    ui.on_pick_sound({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |set, role| {
+            if let (Some(ui), Ok(role)) = (ui.upgrade(), usize::try_from(role)) {
+                playing::change_sounds(&state, &ui, set, |s, set| {
+                    sounds::pick(&s.settings, role, set);
+                    Ok(())
+                });
+            }
+        }
+    });
+    ui.on_remove_sound({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |set| {
+            if let Some(ui) = ui.upgrade() {
+                playing::change_sounds(&state, &ui, set, |s, set| sounds::remove(&s.settings, set));
+            }
+        }
+    });
     ui.on_play(with(&state, &ui, playing::toggle));
     ui.on_switch_loop(with(&state, &ui, playing::switch_loop));
     ui.on_switch_count_in(with(&state, &ui, |s, ui| {
@@ -345,8 +423,10 @@ pub(crate) fn window(
         }
     });
     list_recent(&state.borrow(), &ui);
+    playing::forgive(&state.borrow(), &ui);
+    playing::show_sounds(&state.borrow(), &ui);
     if given().is_none() {
-        come_back(&state, &ui);
+        come_back(&state);
     }
     take_given(&state, &ui);
     Ok(ui)
@@ -371,12 +451,18 @@ fn take_given(state: &Shared, ui: &AppWindow) {
     let given = given().take();
     match given {
         Some(Ok(file)) => {
-            ui.set_message(slint::format!("Opening {}…", file.name));
-            read(&mut state.borrow_mut(), move || Some(file));
+            let mut s = state.borrow_mut();
+            say_opening(&mut s, ui, &file.name);
+            read(&mut s, move || Some(file));
         }
         Some(Err(why)) => ui.set_message(why.into()),
         None => {}
     }
+}
+
+fn say_opening(s: &mut State, ui: &AppWindow, name: &str) {
+    s.said = slint::format!("Opening {name}…");
+    ui.set_message(s.said.clone());
 }
 
 /// Opens a remembered song: its file as it now is or, when that can't be
@@ -386,7 +472,7 @@ fn reopen(state: &Shared, ui: &AppWindow, song: usize) {
     let Some(song) = s.recent.songs().get(song).cloned() else {
         return;
     };
-    ui.set_message(slint::format!("Opening {}…", song.title));
+    say_opening(&mut s, ui, &song.title);
     let (again, copy) = (s.read.clone(), s.recent.file(&song));
     read(&mut s, move || {
         match song.address.as_deref().and_then(|a| again(a)) {
@@ -407,7 +493,7 @@ const COMING_BACK: &str = "coming_back";
 
 /// Opens the song the app was left with, from its copy, which needs nobody
 /// else.
-fn come_back(state: &Shared, ui: &AppWindow) {
+fn come_back(state: &Shared) {
     let mut s = state.borrow_mut();
     if kept::get(&s.settings, COMING_BACK) {
         kept::set(&s.settings, COMING_BACK, &false);
@@ -422,7 +508,6 @@ fn come_back(state: &Shared, ui: &AppWindow) {
         return;
     };
     kept::set(&s.settings, COMING_BACK, &true);
-    ui.set_message(slint::format!("Opening {}…", file.name));
     read(&mut s, move || Some(file));
 }
 
@@ -467,7 +552,10 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         tracks.len(),
         document.score.bar_count()
     );
-    ui.set_message("".into());
+    // Another message is still to be read.
+    if ui.get_message() == state.borrow().said {
+        ui.set_message("".into());
+    }
     ui.set_panel(Panel::None);
     {
         let mut s = state.borrow_mut();
@@ -862,11 +950,14 @@ mod tests {
             kept::set(&kept::load(&data), COMING_BACK, &true);
             {
                 let app = App::new(&data);
-                assert_eq!(app.ui.get_message(), "", "nothing is being opened");
-                assert_eq!(app.ui.get_recent().row_count(), 1, "but it is listed");
+                assert_eq!(app.ui.get_recent().row_count(), 1);
+                // A press on it opens it; nothing did before.
+                assert!(!app.ui.get_has_document());
+                app.press("song.gp");
+                app.until("it opens when it is asked for", is_drawn);
             }
             let app = App::new(&data);
-            app.until("the next start tries again", is_drawn);
+            app.until("the next start opens it by itself again", is_drawn);
         });
     }
 
@@ -1121,6 +1212,66 @@ mod tests {
             silence();
             leaving();
             assert_eq!(app.sounding.get(), None, "said once");
+        });
+    }
+
+    #[test]
+    fn a_sound_set_is_added_picked_and_removed_while_a_song_plays() {
+        on_window_thread(|| {
+            let data = folder("add-sounds");
+            let app = App::new(&data);
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Practice");
+            app.press("Sounds");
+            assert_eq!(app.ui.get_sounds().row_count(), 0);
+            app.press("Add a folder");
+            let into = app.asked_sounds.take().unwrap();
+            adding("Strat".into());
+            app.until("it says so", |ui| ui.get_message() == "Adding Strat…");
+            std::fs::create_dir_all(into.join("Strat")).unwrap();
+            std::fs::write(into.join("Strat/clean.sfz"), "").unwrap();
+            app.press("Play");
+            app.speaker.until_open(true);
+            listen(&app, 0.2);
+            sounds_added(Ok("Strat".into()));
+            app.until("it is listed", |ui| ui.get_sounds().row_count() == 1);
+            assert_eq!(app.ui.get_panel(), Panel::Sounds);
+            assert!(!into.exists(), "nothing is left behind");
+
+            app.press("Strat: clean, electric guitars");
+            assert!(app.ui.get_sounds().row_data(0).unwrap().electric);
+            assert!(app.ui.get_playing(), "it goes on");
+            // With instruments made again for it.
+            app.speaker.until_opened(3);
+            app.press("Remove Strat: clean");
+            assert_eq!(app.ui.get_sounds().row_count(), 0);
+
+            sounds_added(Err("There is no room for it.".into()));
+            app.until("it says why", |ui| {
+                ui.get_message() == "There is no room for it."
+            });
+        });
+    }
+
+    #[test]
+    fn sounds_that_ended_the_app_are_not_loaded_again() {
+        on_window_thread(|| {
+            let data = folder("too-big");
+            std::fs::create_dir_all(data.join("soundfonts")).unwrap();
+            std::fs::write(data.join("soundfonts/huge.sfz"), "").unwrap();
+            {
+                let app = App::new(&data);
+                app.open("song.gp");
+                app.press("Practice");
+                app.press("Sounds");
+                app.press("huge, drums");
+                // Before the window hears that they are ready.
+                app.press("Play");
+            }
+            let app = App::new(&data);
+            assert!(!app.ui.get_sounds().row_data(0).unwrap().drums);
+            assert!(app.ui.get_message().contains("memory"));
         });
     }
 

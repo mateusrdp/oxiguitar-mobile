@@ -18,14 +18,18 @@ import android.media.AudioManager;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
 import android.view.WindowInsets;
 import android.view.WindowManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 
 /**
  * The activity, with what Android only tells an activity's own methods: the
@@ -34,6 +38,8 @@ import java.io.InputStream;
  */
 public class MainActivity extends NativeActivity {
     private static final int OPEN = 1;
+    private static final int SOUND_FOLDER = 2;
+    private static final int SOUND_FILE = 3;
     /** Far more than any score: whatever is bigger was picked by mistake. */
     private static final int BIGGEST = 64 << 20;
 
@@ -53,6 +59,15 @@ public class MainActivity extends NativeActivity {
 
     /** Back was used while something was open over the page. */
     private static native void back();
+
+    /** A sound set is being copied. */
+    private static native void adding(String name);
+
+    /** One is copied, under this name; or, without a name, why it isn't. */
+    private static native void soundsAdded(String name, String why);
+
+    /** Where the next sound set goes. */
+    private String sounds;
 
     /** Another app needs to be heard, or the headphones are gone. */
     private static native void silence();
@@ -194,9 +209,29 @@ public class MainActivity extends NativeActivity {
         Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
                 .setType("*/*");
+        show(intent, OPEN);
+    }
+
+    /**
+     * Shows the picker for a sound set: a folder, as an SFZ instrument is many
+     * files, or one file. It is copied into the folder {@code into}, since the
+     * plugin that plays it reads plain files. Called from the native thread.
+     */
+    public void pickSounds(boolean folder, String into) {
+        sounds = into;
+        if (folder) {
+            show(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), SOUND_FOLDER);
+        } else {
+            show(new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                    .addCategory(Intent.CATEGORY_OPENABLE)
+                    .setType("*/*"), SOUND_FILE);
+        }
+    }
+
+    private void show(Intent intent, int request) {
         runOnUiThread(() -> {
             try {
-                startActivityForResult(intent, OPEN);
+                startActivityForResult(intent, request);
             } catch (ActivityNotFoundException e) {
                 failed("This device has no file picker.");
             }
@@ -206,8 +241,83 @@ public class MainActivity extends NativeActivity {
     @Override
     protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
-        if (request == OPEN && result == RESULT_OK) {
+        if (result != RESULT_OK || data == null || data.getData() == null) {
+            return;
+        }
+        if (request == OPEN) {
             open(data);
+        } else if (sounds != null) {
+            // Without it, Android ended the app while the picker was there:
+            // the set has to be picked again.
+            File into = new File(sounds);
+            Uri uri = data.getData();
+            new Thread(() -> add(uri, request == SOUND_FOLDER, into), "sounds").start();
+        }
+    }
+
+    private void add(Uri uri, boolean folder, File into) {
+        String name = "the set";
+        try {
+            Uri document = folder
+                    ? DocumentsContract.buildDocumentUriUsingTree(
+                            uri, DocumentsContract.getTreeDocumentId(uri))
+                    : uri;
+            name = name(document, name);
+            adding(name);
+            File to = inside(into, name);
+            if (folder) {
+                copyFolder(uri, DocumentsContract.getTreeDocumentId(uri), to);
+            } else if (into.isDirectory() || into.mkdirs()) {
+                copyFile(document, to);
+            }
+            soundsAdded(name, "");
+        } catch (IOException | RuntimeException e) {
+            // A full disk, or whatever the app that has it answers.
+            soundsAdded(null, name + " can't be added: " + e.getMessage());
+        }
+    }
+
+    /** A file in a folder; its name comes from another app, and must stay there. */
+    private static File inside(File folder, String name) throws IOException {
+        File file = new File(folder, name);
+        if (name.isEmpty() || name.equals("..") || !file.getName().equals(name)) {
+            throw new IOException("a file in it has no usable name");
+        }
+        return file;
+    }
+
+    private void copyFolder(Uri tree, String id, File to) throws IOException {
+        if (!to.isDirectory() && !to.mkdirs()) {
+            throw new IOException("its folder can't be made");
+        }
+        Uri children = DocumentsContract.buildChildDocumentsUriUsingTree(tree, id);
+        String[] columns = {
+            DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+            DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+            DocumentsContract.Document.COLUMN_MIME_TYPE,
+        };
+        try (Cursor c = getContentResolver().query(children, columns, null, null, null)) {
+            while (c != null && c.moveToNext()) {
+                File file = inside(to, c.getString(1));
+                if (DocumentsContract.Document.MIME_TYPE_DIR.equals(c.getString(2))) {
+                    copyFolder(tree, c.getString(0), file);
+                } else {
+                    copyFile(DocumentsContract.buildDocumentUriUsingTree(tree, c.getString(0)), file);
+                }
+            }
+        }
+    }
+
+    private void copyFile(Uri from, File to) throws IOException {
+        try (InputStream in = getContentResolver().openInputStream(from);
+                OutputStream out = new FileOutputStream(to)) {
+            if (in == null) {
+                throw new IOException("a file isn't there any more");
+            }
+            byte[] block = new byte[1 << 16];
+            for (int n = in.read(block); n >= 0; n = in.read(block)) {
+                out.write(block, 0, n);
+            }
         }
     }
 

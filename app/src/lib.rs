@@ -18,6 +18,7 @@ mod place;
 mod player;
 mod recent;
 mod sound;
+mod sounds;
 #[cfg(test)]
 mod testing;
 mod viewer;
@@ -25,7 +26,7 @@ mod viewer;
 pub use document::{Document, Reader};
 pub use recent::File;
 pub use sound::{Fill, Lost, Output, Prepared, RATE};
-pub use viewer::{ReadAgain, System, back, leaving, opened, run, silence};
+pub use viewer::{ReadAgain, System, adding, back, leaving, opened, run, silence, sounds_added};
 
 #[allow(missing_docs, unreachable_pub, unsafe_code, clippy::all, clippy::todo)]
 mod ui {

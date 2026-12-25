@@ -175,3 +175,56 @@ export component LoopEnd inherits TouchArea {
         background: Look.loop;
     }
 }
+
+export global SoundLine {
+    out property <length> tall: 92px;
+}
+
+// A sound set: its name, and under it the kinds of instrument it plays.
+export component SoundRow inherits Rectangle {
+    in property <string> name;
+    in property <bool> removable;
+    in property <bool> acoustic;
+    in property <bool> electric;
+    in property <bool> bass;
+    in property <bool> drums;
+    in property <bool> other;
+    callback picked(int);
+    callback removed();
+
+    height: SoundLine.tall;
+
+    Text {
+        x: 20px;
+        y: 8px;
+        width: parent.width - 32px - Look.touch;
+        height: 32px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.name;
+        font-size: 16px;
+        color: Look.text;
+    }
+
+    HorizontalLayout {
+        x: 8px;
+        y: 38px;
+        width: parent.width - 16px - Look.touch;
+        height: Look.touch;
+        alignment: space-between;
+
+        IconButton { icon: Icons.acoustic; label: root.name + ", acoustic guitars"; on: root.acoustic; clicked => { root.picked(0); } }
+        IconButton { icon: Icons.electric; label: root.name + ", electric guitars"; on: root.electric; clicked => { root.picked(1); } }
+        IconButton { icon: Icons.bass; label: root.name + ", basses"; on: root.bass; clicked => { root.picked(2); } }
+        IconButton { icon: Icons.drums; label: root.name + ", drums"; on: root.drums; clicked => { root.picked(3); } }
+        IconButton { icon: Icons.other; label: root.name + ", other"; on: root.other; clicked => { root.picked(4); } }
+    }
+
+    if root.removable: IconButton {
+        x: parent.width - self.width - 8px;
+        y: 38px;
+        icon: Icons.bin;
+        label: "Remove " + root.name;
+        clicked => { root.removed(); }
+    }
+}

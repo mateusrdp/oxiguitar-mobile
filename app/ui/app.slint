@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { IconButton, Lines, Look, LoopEnd, Sheet } from "parts.slint";
+import { IconButton, Lines, Look, LoopEnd, Sheet, SoundLine, SoundRow } from "parts.slint";
 
 // One tile of the page, in logical pixels at the zoom it was drawn for.
 export struct Tile {
@@ -40,7 +40,20 @@ export struct Stretch {
 }
 
 // What is open over the page.
-export enum Panel { none, files, tracks }
+export enum Panel { none, files, tracks, sounds }
+
+// A sound set, and the kinds of instrument it is picked for: acoustic and
+// electric guitars, basses, drums and the rest.
+export struct SoundSet {
+    name: string,
+    // Whether the user added it, and so can remove it.
+    added: bool,
+    acoustic: bool,
+    electric: bool,
+    bass: bool,
+    drums: bool,
+    other: bool,
+}
 
 export component AppWindow inherits Window {
     title: "OxiGuitar";
@@ -82,6 +95,7 @@ export component AppWindow inherits Window {
     in property <bool> metronome;
     // In percent.
     in property <int> speed: 100;
+    in property <[SoundSet]> sounds;
 
     // Whether the bar is there; without it the page has the whole screen.
     in-out property <bool> bar: true;
@@ -98,6 +112,11 @@ export component AppWindow inherits Window {
     callback switch-pages();
     callback switch-dark();
     callback play();
+    // A set was picked, or no longer, for one of its kinds, in their order.
+    callback pick-sound(int, int);
+    callback remove-sound(int);
+    // Adds a set: a folder (SFZ), or a file (SoundFont).
+    callback add-sound(bool);
     callback switch-loop();
     // An end of the loop, its first or its last, was dragged to a point.
     callback move-loop(bool, length, length);
@@ -349,7 +368,7 @@ export component AppWindow inherits Window {
         }
 
         if root.has-document && root.bar && root.practice: Rectangle {
-            property <int> count: 6;
+            property <int> count: 7;
             property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (self.count - 1);
             property <length> step-y: root.wide ? (self.height - Look.touch) / (self.count - 1) : 0px;
 
@@ -416,6 +435,14 @@ export component AppWindow inherits Window {
                 label: "Faster";
                 clicked => { root.change-speed(root.speed + 5); }
             }
+            IconButton {
+                x: 6 * parent.step-x;
+                y: 6 * parent.step-y;
+                icon: Icons.sounds;
+                label: "Sounds";
+                on: root.panel == Panel.sounds;
+                clicked => { root.panel = root.panel == Panel.sounds ? Panel.none : Panel.sounds; }
+            }
         }
 
         // A tap beside an open panel closes it, and does nothing else.
@@ -467,6 +494,47 @@ export component AppWindow inherits Window {
                     root.panel = Panel.none;
                     root.choose-track(i);
                 }
+            }
+        }
+
+        if root.panel == Panel.sounds: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: root.sounds.length * SoundLine.tall + Look.touch;
+
+            Flickable {
+                y: 0px;
+                height: parent.height - Look.touch;
+                content-height: root.sounds.length * SoundLine.tall;
+
+                for set[i] in root.sounds: SoundRow {
+                    y: i * SoundLine.tall;
+                    width: parent.width;
+                    name: set.name;
+                    removable: set.added;
+                    acoustic: set.acoustic;
+                    electric: set.electric;
+                    bass: set.bass;
+                    drums: set.drums;
+                    other: set.other;
+                    picked(kind) => { root.pick-sound(i, kind); }
+                    removed => { root.remove-sound(i); }
+                }
+            }
+            IconButton {
+                x: parent.width / 2 - self.width - 20px;
+                y: parent.height - self.height;
+                icon: Icons.folder-add;
+                label: "Add a folder";
+                clicked => { root.add-sound(true); }
+            }
+            IconButton {
+                x: parent.width / 2 + 20px;
+                y: parent.height - self.height;
+                icon: Icons.file;
+                label: "Add a file";
+                clicked => { root.add-sound(false); }
             }
         }
 

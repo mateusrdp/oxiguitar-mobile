@@ -13,7 +13,7 @@ use android_activity::AndroidApp;
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::jint;
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
-use oxiguitar_mobile::{File, System, back, opened, run, silence};
+use oxiguitar_mobile::{File, System, adding, back, opened, run, silence, sounds_added};
 
 /// Where Android starts the program, on a thread of its own.
 #[unsafe(no_mangle)]
@@ -32,7 +32,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
         .internal_data_path()
         .ok_or("Android gave no data folder")?;
     copy_assets(&app, &data).map_err(|e| format!("the APK's files can't be copied: {e}"))?;
-    let (picker, back) = (app.clone(), app.clone());
+    let (picker, back, sounds) = (app.clone(), app.clone(), app.clone());
     let (reader, forgetter) = (app.clone(), app.clone());
     Ok(System {
         cache: data.with_file_name("cache"),
@@ -43,6 +43,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
         forget: Box::new(move |address| forget(&forgetter, address)),
         output: Arc::new(crate::audio::open),
         sounding: Box::new(move |on| sounding(&app, on)),
+        pick_sounds: Box::new(move |folder, into| pick_sounds(&sounds, folder, &into)),
     })
 }
 
@@ -161,6 +162,50 @@ fn sounding(app: &AndroidApp, on: bool) -> bool {
         eprintln!("not sounding: {e}");
         false
     })
+}
+
+/// Shows the picker for a sound set, a folder or a file, which Android then
+/// copies into the folder `into`.
+fn pick_sounds(app: &AndroidApp, folder: bool, into: &Path) {
+    let shown = with_activity(app, |env, activity| {
+        let into = env.new_string(into.to_string_lossy())?;
+        env.call_method(
+            activity,
+            jni_str!("pickSounds"),
+            jni_sig!("(ZLjava/lang/String;)V"),
+            &[JValue::Bool(folder), JValue::Object(&into)],
+        )
+        .map(drop)
+    });
+    if let Err(e) = shown {
+        sounds_added(Err(format!("Android's file picker didn't open: {e}")));
+    }
+}
+
+/// `MainActivity.adding`: a sound set is being copied.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_adding<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+    name: JString<'local>,
+) {
+    adding(name.to_string());
+}
+
+/// `MainActivity.soundsAdded`: a sound set is copied, under this name, or why
+/// it isn't, as a sentence.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_soundsAdded<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+    name: JString<'local>,
+    why: JString<'local>,
+) {
+    sounds_added(if name.is_null() {
+        Err(why.to_string())
+    } else {
+        Ok(name.to_string())
+    });
 }
 
 /// `MainActivity.silence`: the sound has to stop.
