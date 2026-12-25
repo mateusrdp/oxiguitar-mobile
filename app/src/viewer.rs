@@ -1186,6 +1186,9 @@ mod tests {
                         app.press(opener);
                         app.until("the row is there", move |ui| ui.get_view_height() < tall);
                     }
+                    if !tablet {
+                        assert!(at(row[0]).0 < 1.0, "a phone's row has its whole width");
+                    }
                     let mut last = 0.0;
                     for name in row {
                         let (x, y, _) = at(name);

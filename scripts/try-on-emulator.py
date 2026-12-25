@@ -557,18 +557,30 @@ def playing():
     sounds()
 
 
+def tablet_shot(name, width, height):
+    """The screen, when `wm size` has made it another. Android 8 shows that
+    shrunk in the middle of the emulator's own screen."""
+    image = shot(name)
+    if image.size == (width, height):
+        return image
+    scale = min(image.width / width, image.height / height)
+    left, top = (image.width - width * scale) / 2, (image.height - height * scale) / 2
+    return image.crop((round(left), round(top), round(image.width - left), round(image.height - top))).resize((width, height), Image.NEAREST)
+
+
 def tablets():
     """The sizes of 10.1 and 13 inch tablets, upright and turned."""
     for inches, width, height in (("10", 1600, 2560), ("13", 2048, 2732)):
         # Two pixels for each logical one, as such tablets have.
         shell("wm density 320")
-        for way, size in (("upright", f"{width}x{height}"), ("turned", f"{height}x{width}")):
-            shell(f"wm size {size}")
+        for way, size in (("upright", (width, height)), ("turned", (height, width))):
+            shell(f"wm size {size[0]}x{size[1]}")
             time.sleep(4)
-            page = shot(f"7-tablet-{inches}-{way}")
+            name = f"7-tablet-{inches}-{way}"
+            page = tablet_shot(name, *size)
             expect(f"fills a {inches} inch tablet, {way}", running() and page_part(page) > 0.4)
             # Scroll is beside Play, which is in the corner.
-            corner = [(x, y) for y in range(page.height - 1, 0, -8) for x in (page.width - 3,) if page.getpixel((x, y)) == BAR]
+            corner = [(x, y) for y in range(page.height - 1, 0, -8) for x in (page.width - 3,) if all(abs(a - b) < 4 for a, b in zip(page.getpixel((x, y)), BAR))]
             expect("the buttons are in the corner", corner)
             if corner:
                 # As many as have room there, 60 wide.
@@ -576,9 +588,11 @@ def tablets():
                 step = min((page.width - 120) / (buttons - 1), 180)
                 scroll = (page.width - 60 - step, corner[0][1] - 60)
                 tap(*scroll, 3)
-                moving = cursor(shot(f"7-tablet-{inches}-{way}-scrolls"))
-                expect("scrolls by itself there", moving is not None and moving != cursor(shot("now")))
+                first = tablet_shot(f"{name}-scrolls", *size)
+                time.sleep(1)
+                expect("scrolls by itself there", changed(first, tablet_shot("now", *size)) > 0)
                 tap(*scroll)
+                expect("and stops", changed(tablet_shot("now", *size), tablet_shot("now", *size)) == 0)
     shell("wm size reset")
     shell("wm density reset")
     time.sleep(4)

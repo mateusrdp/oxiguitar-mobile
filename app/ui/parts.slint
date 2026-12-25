@@ -40,7 +40,7 @@ export global Look {
     // How far apart `count` buttons are along an edge: all of a phone's, but
     // within one hand's reach on a tablet.
     public pure function step(edge: length, count: int) -> length {
-        min((edge - root.touch) / (count - 1), 1.5 * root.touch)
+        root.large ? min((edge - root.touch) / (count - 1), 1.5 * root.touch) : (edge - root.touch) / (count - 1)
     }
 }
 
