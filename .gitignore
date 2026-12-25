@@ -1,0 +1,15 @@
+/target
+**/*.rs.bk
+
+# The private test corpus is never committed.
+*.tar.gz
+/corpus/files/
+
+# Editors and systems
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+/dist/
