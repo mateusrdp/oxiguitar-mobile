@@ -189,7 +189,7 @@ def pinch():
         (folder / f"{i:02}").write_bytes(step)
     shell("rm -rf /data/local/tmp/pinch")
     adb("push", str(folder), "/data/local/tmp/pinch")
-    shell(f"for f in /data/local/tmp/pinch/*; do cat $f > {device[1]}; sleep 0.03; done")
+    shell(f"for f in /data/local/tmp/pinch/*; do cat $f > {device[1]}; sleep 0.08; done")
     return True
 
 
@@ -364,6 +364,15 @@ def main():
     if pinch():
         time.sleep(3)
         zoomed = shot("4-pinched")
+        for _ in range(3):
+            if changed(scrolled, zoomed) > 0.02:
+                break
+            # When the emulator stalls, its touch screen loses the moves and
+            # only tells where the fingers end. What the app makes of a pinch
+            # is tested in the app (`a_pinch_zooms_and_is_not_a_tap`).
+            pinch()
+            time.sleep(3)
+            zoomed = shot("4-pinched")
         expect("two fingers are not a tap", cursor(zoomed) is None)
         expect("zooms with a pinch", changed(scrolled, zoomed) > 0.02 and page_part(zoomed) > 0.4)
     else:

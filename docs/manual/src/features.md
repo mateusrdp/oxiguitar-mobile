@@ -18,7 +18,7 @@ button there too.
 | Opens a file whatever another app called it, and says why when it can't | `a_file_with_the_wrong_name_still_opens`, `says_why_a_file_does_not_open` |
 | Opens a file from the file picker or another app, also before the app has started | `a_file_given_before_the_window_waits_for_it` |
 | The page as wide as the screen, drawn in tiles around what is in sight | `a_page_is_engraved_and_its_tiles_drawn`, `only_the_newest_request_counts`, `visible_tiles_centre_first_and_skip_gaps` |
-| Pinch to zoom: the bars flow again at the new size, at the same place in the song | `a_new_layout_keeps_the_place_in_the_song`, `the_top_of_the_song_stays_the_top` |
+| Pinch to zoom: the bars flow again at the new size, at the same place in the song | `a_pinch_zooms_and_is_not_a_tap`, `a_new_layout_keeps_the_place_in_the_song`, `the_top_of_the_song_stays_the_top` |
 | One track at a time, chosen from a list: tablature where the track has one, else the staff | `a_page_shows_one_track_on_paper_or_on_one_long_sheet`, `every_layout_and_track_keeps_the_place_in_the_song`, `a_track_without_a_name_goes_by_its_number` |
 | Two layouts: one long page as wide as the screen, or sheets of paper | `a_page_shows_one_track_on_paper_or_on_one_long_sheet`, `every_layout_and_track_keeps_the_place_in_the_song`, `the_place_counts_the_sheets_above` |
 | A dark page | `a_page_is_engraved_and_its_tiles_drawn`, `the_dark_page_and_the_layout_stay_for_the_next_time` |

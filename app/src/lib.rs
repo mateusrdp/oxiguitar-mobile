@@ -19,11 +19,13 @@ mod recent;
 mod sound;
 #[cfg(test)]
 mod testing;
+mod touch;
 mod viewer;
 
 pub use document::{Document, Reader};
 pub use recent::File;
 pub use sound::{Fill, Lost, Output, Prepared, RATE};
+pub use touch::Touches;
 pub use viewer::{ReadAgain, System, back, leaving, opened, run};
 
 #[allow(missing_docs, unreachable_pub, unsafe_code, clippy::all, clippy::todo)]
