@@ -313,20 +313,44 @@ impl AndroidWindow {
             }
             _ => {}
         }
-        let scale = self.window.scale_factor();
-        for (i, p) in m.pointers().enumerate() {
-            if one && i != m.pointer_index() {
-                continue;
+        // Android gives the moves since the last frame as one, with the ones
+        // before it as its history. A pinch needs them: Slint sees one only
+        // from its second move on, and a slow phone may give it all at once.
+        // One finger's last place is enough to scroll.
+        if m.pointer_count() > 1 && matches!(phase, TouchPhase::Moved) {
+            let mut fingers: Vec<_> = m
+                .pointers()
+                .map(|p| (p.pointer_id(), p.history()))
+                .collect();
+            let mut more = true;
+            while more {
+                more = false;
+                for (id, history) in &mut fingers {
+                    if let Some(p) = history.next() {
+                        self.finger(*id, p.x(), p.y(), phase);
+                        more = true;
+                    }
+                }
             }
-            self.window
-                .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
-                    id: p.pointer_id(),
-                    position: LogicalPoint::new(p.x() / scale, p.y() / scale),
-                    phase,
-                    event_time: None,
-                    history: Default::default(),
-                }));
         }
+        for (i, p) in m.pointers().enumerate() {
+            if !one || i == m.pointer_index() {
+                self.finger(p.pointer_id(), p.x(), p.y(), phase);
+            }
+        }
+    }
+
+    /// Tells Slint of one finger, at a place in the window's pixels.
+    fn finger(&self, id: i32, x: f32, y: f32, phase: TouchPhase) {
+        let scale = self.window.scale_factor();
+        self.window
+            .dispatch_event(WindowEvent::internal(InternalEvent::Touch {
+                id,
+                position: LogicalPoint::new(x / scale, y / scale),
+                phase,
+                event_time: None,
+                history: Default::default(),
+            }));
     }
 }
 
