@@ -40,14 +40,13 @@ pub(crate) fn theme(dark: bool) -> &'static Theme {
     if dark { &Theme::DARK } else { &Theme::LIGHT }
 }
 
-fn options(score: &Score, track: usize, shape: Shape) -> Options {
+fn options(score: &Score, tracks: Vec<usize>, shape: Shape) -> Options {
     let base = Options {
-        tracks: vec![track],
         // As the desktop: tablature where there is one, else the staff.
-        notation: (score.tracks.get(track))
-            .map(|t| (track, default_notation(t)))
-            .into_iter()
+        notation: (tracks.iter())
+            .filter_map(|&i| Some((i, default_notation(score.tracks.get(i)?))))
             .collect(),
+        tracks,
         ..Options::default()
     };
     match shape {
@@ -63,11 +62,11 @@ fn options(score: &Score, track: usize, shape: Shape) -> Options {
 
 /// What the window asks for.
 pub(crate) enum Ask {
-    /// Engrave one track of the score. `id` names the engraving.
+    /// Engrave these tracks of the score, one below the other. `id` names the engraving.
     Engrave {
         id: u64,
         score: Arc<Score>,
-        track: usize,
+        tracks: Vec<usize>,
         shape: Shape,
     },
     /// Draw tiles of engraving `id`, at `scale` pixels per point. `drawing`
@@ -138,10 +137,10 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
             Ask::Engrave {
                 id,
                 score,
-                track,
+                tracks,
                 shape,
             } => {
-                let made = engrave(&score, &fonts, &meta, &options(&score, track, shape));
+                let made = engrave(&score, &fonts, &meta, &options(&score, tracks, shape));
                 sheets = Sheets::stack(made.pages);
                 current = id;
                 tell(Tell::Engraved {
@@ -188,7 +187,7 @@ mod tests {
         Ask::Engrave {
             id,
             score: Arc::default(),
-            track: 0,
+            tracks: vec![0],
             shape,
         }
     }
@@ -251,20 +250,33 @@ mod tests {
     }
 
     #[test]
-    fn a_page_shows_one_track_on_paper_or_on_one_long_sheet() {
+    fn a_page_shows_its_tracks_on_paper_or_on_one_long_sheet() {
         let score = crate::testing::song("song.gp").score;
-        let made = |shape| {
+        let made = |tracks: &[usize], shape| {
             let (fonts, meta) = (FontSet::bundled(), Metadata::bravura().unwrap());
-            engrave(&score, &fonts, &meta, &options(&score, 1, shape))
+            engrave(
+                &score,
+                &fonts,
+                &meta,
+                &options(&score, tracks.to_vec(), shape),
+            )
         };
-        let pages = made(Shape::Pages);
+        let pages = made(&[1], Shape::Pages);
         assert!(pages.pages.len() > 1, "{} pages", pages.pages.len());
         assert_eq!(pages.pages[0].width, paper_width());
-        let long = made(Shape::Vertical(300.0));
+        let long = made(&[1], Shape::Vertical(300.0));
         assert_eq!((long.pages.len(), long.pages[0].width), (1, 300.0));
         for made in [pages, long] {
             let mut staves = made.hits.systems.iter().flat_map(|s| &s.staves);
             assert!(staves.all(|s| s.track == 1 && s.tablature.is_some()));
+        }
+        // Several share every line of music, in the score's order.
+        let both = made(&[0, 1], Shape::Vertical(300.0));
+        for line in &both.hits.systems {
+            let staves: Vec<_> = line.staves.iter().map(|s| s.track).collect();
+            assert_eq!(staves, [0, 1]);
+            assert!(line.staves[0].bottom < line.staves[1].top);
+            assert!(line.staves[1].tablature.is_some());
         }
     }
 }

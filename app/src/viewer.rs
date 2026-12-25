@@ -172,8 +172,8 @@ struct State {
     settings: SharedSettings,
     view: View,
     document: Option<Document>,
-    /// The track on the page.
-    track: usize,
+    /// The tracks on the page, in the score's order: at least one.
+    tracks: Vec<usize>,
     page: Sender<Ask>,
     /// The newest engraving asked for: its number and what it is of.
     asked: (u64, Option<Of>),
@@ -206,11 +206,11 @@ struct State {
 }
 
 /// What an engraving is of: the same again needs no engraving.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 struct Of {
     /// The opened file ([`State::opening`]).
     file: u64,
-    track: usize,
+    tracks: Vec<usize>,
     shape: Shape,
 }
 
@@ -308,7 +308,7 @@ pub(crate) fn window(
         view: kept::get(&settings, View::KEY),
         settings,
         document: None,
-        track: 0,
+        tracks: vec![0],
         page: page::start(|t| on_window(move |s, ui| page_told(s, ui, t))),
         asked: (0, None),
         made: 0,
@@ -426,10 +426,17 @@ pub(crate) fn window(
         let (state, ui) = (state.clone(), ui.as_weak());
         move |track| {
             if let Some(ui) = ui.upgrade() {
-                note_place(&state, &ui);
-                state.borrow_mut().track = usize::try_from(track).unwrap_or(0);
-                ui.set_track(track);
-                lay_out(&state, &ui);
+                let track = usize::try_from(track).unwrap_or(0);
+                change_tracks(&state, &ui, |tracks| *tracks = vec![track]);
+            }
+        }
+    });
+    ui.on_mark_track({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |track| {
+            if let Some(ui) = ui.upgrade() {
+                let track = usize::try_from(track).unwrap_or(0);
+                change_tracks(&state, &ui, |tracks| mark(tracks, track));
             }
         }
     });
@@ -578,24 +585,29 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
     ui.set_panel(Panel::None);
     {
         let mut s = state.borrow_mut();
-        (s.track, s.place) = match s.recent.add(&file, document.title()) {
+        (s.tracks, s.place) = match s.recent.add(&file, document.title()) {
             Ok(unused) => {
                 unused.iter().for_each(|address| (s.forget)(address));
                 let song = &s.recent.songs()[0];
-                (song.track.min(tracks.len().saturating_sub(1)), song.place)
+                let there = song.tracks.iter().copied().filter(|t| *t < tracks.len());
+                (there.collect(), song.place)
             }
             Err(e) => {
                 eprintln!("not remembered: {e}");
-                (0, Place::TOP)
+                (Vec::new(), Place::TOP)
             }
         };
+        // A song that wasn't opened before, or whose file has fewer now.
+        if s.tracks.is_empty() {
+            s.tracks.push(0);
+        }
         s.player.new_song(document.times.clone());
         s.document = Some(document);
         keep_awake(&mut s);
         playing::show_controls(&s, ui);
         list_recent(&s, ui);
         ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
-        ui.set_track(i32::try_from(s.track).unwrap_or(0));
+        show_tracks(&s, ui);
         ui.set_has_document(true);
     }
     lay_out(state, ui);
@@ -608,13 +620,49 @@ fn came_back(s: &State) {
     }
 }
 
-/// Remembers the track and the place the open song is at.
+/// Changes which tracks are on the page, at the same place in the song.
+fn change_tracks(state: &Shared, ui: &AppWindow, change: impl FnOnce(&mut Vec<usize>)) {
+    note_place(state, ui);
+    {
+        let mut s = state.borrow_mut();
+        change(&mut s.tracks);
+        show_tracks(&s, ui);
+    }
+    lay_out(state, ui);
+}
+
+/// Puts a track among those on the page, or takes it away, but for the last.
+fn mark(tracks: &mut Vec<usize>, track: usize) {
+    match tracks.binary_search(&track) {
+        Ok(_) if tracks.len() == 1 => {}
+        Ok(there) => {
+            tracks.remove(there);
+        }
+        Err(place) => tracks.insert(place, track),
+    }
+}
+
+/// Tells the window which tracks are on the page.
+fn show_tracks(s: &State, ui: &AppWindow) {
+    let all = s.document.as_ref().map_or(0, |d| d.score.tracks.len());
+    let shown: Vec<bool> = (0..all).map(|t| s.tracks.contains(&t)).collect();
+    ui.set_shown_tracks(ModelRc::new(VecModel::from(shown)));
+    let first = s.tracks.first().copied().unwrap_or(0);
+    ui.set_first_track(i32::try_from(first).unwrap_or(0));
+}
+
+/// Remembers the tracks and the place the open song is at.
 fn leave_song(state: &Shared, ui: &AppWindow) {
     note_place(state, ui);
     let mut s = state.borrow_mut();
     if s.document.is_some() {
-        let (track, place) = (s.track, s.place);
-        s.recent.leave(track, place);
+        let State {
+            recent,
+            tracks,
+            place,
+            ..
+        } = &mut *s;
+        recent.leave(tracks, *place);
     }
 }
 
@@ -682,22 +730,22 @@ fn lay_out(state: &Shared, ui: &AppWindow) {
         s.size = (width, height);
         let of = Of {
             file: s.opening,
-            track: s.track,
+            tracks: s.tracks.clone(),
             shape: if s.view.pages {
                 Shape::Pages
             } else {
                 Shape::Vertical(width / s.px(width))
             },
         };
-        if s.asked.1 != Some(of) {
-            s.asked = (s.asked.0 + 1, Some(of));
+        if s.asked.1.as_ref() != Some(&of) {
+            s.asked = (s.asked.0 + 1, Some(of.clone()));
             if let Some(d) = &s.document {
                 // It fails only once the page's thread has ended, with the
                 // app.
                 let _ = s.page.send(Ask::Engrave {
                     id: s.asked.0,
                     score: d.score.clone(),
-                    track: of.track,
+                    tracks: of.tracks,
                     shape: of.shape,
                 });
             }
@@ -857,6 +905,66 @@ mod tests {
         s.is_made() && !s.tiles.is_empty() && s.missing.is_empty() && ui.get_live() == 1.0
     }
 
+    /// The tracks on the page.
+    fn tracks(ui: &AppWindow) -> Vec<usize> {
+        let shown = ui.get_shown_tracks();
+        (0..shown.row_count())
+            .filter(|&t| shown.row_data(t).unwrap())
+            .collect()
+    }
+
+    #[test]
+    fn several_tracks_are_shown_at_once_and_remembered() {
+        on_window_thread(|| {
+            let data = folder("tracks");
+            {
+                let app = App::new(&data);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                app.ui.set_view_y(-900.0);
+                let bar = bar_on_top();
+                app.press("Tracks");
+                // The only one there is stays.
+                app.press("Also First");
+                assert_eq!(tracks(&app.ui), [0]);
+                app.press("Also Second");
+                assert_eq!(tracks(&app.ui), [0, 1]);
+                assert_eq!(app.ui.get_panel(), Panel::Tracks, "for another");
+                app.until("both are drawn", is_drawn);
+                assert_eq!(bar_on_top(), bar);
+
+                // The cursor and the loop go over both.
+                app.press("Scroll");
+                app.frames();
+                let both = app.ui.get_cursor().height;
+                app.press("Practice");
+                app.press("Loop");
+                let looped = app.ui.get_loop().row_data(0).unwrap().height;
+                app.press("Loop");
+                app.press("Also First");
+                app.until("one is drawn", |ui| tracks(ui) == [1] && is_drawn(ui));
+                assert!(app.ui.get_scrolling(), "it goes on");
+                let one = app.ui.get_cursor().height;
+                assert!(both > 1.8 * one, "{both} {one}");
+                assert_eq!(looped, both);
+                app.press("Also First");
+                app.until("both are back", is_drawn);
+                leaving();
+                app.open("other.gp");
+                assert_eq!(tracks(&app.ui), [0], "each song has its own");
+            }
+            let app = App::new(&data);
+            app.press("song.gp");
+            app.until("the song is back", |ui| {
+                tracks(ui) == [0, 1] && is_drawn(ui)
+            });
+            app.press("Tracks");
+            app.press("Second");
+            assert_eq!(tracks(&app.ui), [1], "alone");
+            assert_eq!(app.ui.get_panel(), Panel::None);
+        });
+    }
+
     #[test]
     fn every_layout_and_track_keeps_the_place_in_the_song() {
         on_window_thread(|| {
@@ -881,7 +989,7 @@ mod tests {
             app.press("Tracks");
             app.press("Second");
             app.until("the other track is drawn", |ui| {
-                ui.get_track() == 1 && is_drawn(ui)
+                tracks(ui) == [1] && is_drawn(ui)
             });
             assert_eq!(app.ui.get_panel(), Panel::None);
             assert_eq!(bar_on_top(), bar);
@@ -990,18 +1098,18 @@ mod tests {
             };
             let app = App::new(&data);
             app.until("the song is back", is_drawn);
-            assert_eq!((app.ui.get_track(), bar_on_top()), (1, bar));
+            assert_eq!((tracks(&app.ui), bar_on_top()), (vec![1], bar));
             // The other song is one of the recent ones, still at its top.
             app.press("Files");
             app.press("other.gp");
             app.until("the other song is open", |ui| {
-                ui.get_track() == 0 && is_drawn(ui)
+                tracks(ui) == [0] && is_drawn(ui)
             });
             assert_eq!((bar_on_top(), app.ui.get_view_y()), (0, 0.0));
             // And the first is where it was, without having left the app.
             app.press("Files");
             app.press("song.gp");
-            app.until("the song is open", |ui| ui.get_track() == 1 && is_drawn(ui));
+            app.until("the song is open", |ui| tracks(ui) == [1] && is_drawn(ui));
             assert_eq!(bar_on_top(), bar);
         });
     }
