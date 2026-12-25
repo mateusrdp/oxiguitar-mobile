@@ -26,7 +26,7 @@ from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parent.parent
 APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
-SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/eight-tracks.gp", ROOT / "fixtures/long-song.gp"]
+SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
 # The buttons of the bar, in order, and its colour and height (app/ui).
 BUTTONS = ["files", "tracks", "pages", "dark", "hide"]
 BAR = (0x2B, 0x2C, 0x30)
@@ -207,7 +207,7 @@ def press(pattern):
 
 def buttons():
     """Every button of the viewer, on a song with several tracks."""
-    expect("opens a song to press the buttons on", hand_over("eight-tracks.gp"))
+    expect("opens a song to press the buttons on", hand_over("band.mid"))
     time.sleep(2)
     first = shot("5-first-track")
     push("tracks")
@@ -322,8 +322,8 @@ def main():
     # The last line of the sheet opens the picker.
     tap(files.width / 2, bar(files)[1] - (1.5 * LINE + 8) * density(), 6)
     shot("7-picker")
-    picked = press('text="long-song.gp') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="long-song.gp'))
-    expect("opens a file from the picker", picked and logged("opened long-song.gp"))
+    picked = press('text="band.mid') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="band.mid'))
+    expect("opens a file from the picker", picked and logged("opened band.mid"))
     time.sleep(2)
     shot("8-picked")
 
