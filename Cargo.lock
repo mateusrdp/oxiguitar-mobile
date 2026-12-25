@@ -3328,6 +3328,7 @@ name = "oxiguitar-mobile"
 version = "0.0.0"
 dependencies = [
  "i-slint-backend-testing",
+ "i-slint-core",
  "oxiguitar-display",
  "oxiguitar-edit",
  "oxiguitar-host",
