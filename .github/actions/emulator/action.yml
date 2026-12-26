@@ -1,0 +1,35 @@
+# Starts an Android emulator, and puts adb on the path. It runs until the job
+# ends.
+name: Android emulator
+description: Starts an Android emulator that adb can reach
+inputs:
+  image:
+    description: "The system image, such as android-36;google_apis"
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: KVM and the emulator
+      shell: bash
+      env:
+        IMAGE: system-images;${{ inputs.image }};x86_64
+      run: |
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends imagemagick python3-pil
+        echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
+        sudo udevadm control --reload-rules
+        sudo udevadm trigger --name-match=kvm
+        # avdmanager and the emulator don't agree on where devices are kept.
+        export ANDROID_AVD_HOME="$HOME/avd"
+        echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+        echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+        sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+        (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$IMAGE" > /dev/null
+        mkdir -p "$ANDROID_AVD_HOME"
+        echo no | "$sdk/avdmanager" create avd -n phone -k "$IMAGE" -d pixel_6
+    - name: Start it
+      shell: bash
+      run: |
+        "$ANDROID_HOME/emulator/emulator" -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 > "$RUNNER_TEMP/emulator.log" 2>&1 &
+        timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -n 40 "$RUNNER_TEMP/emulator.log"; exit 1; }
+        sleep 10
