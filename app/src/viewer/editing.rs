@@ -653,6 +653,29 @@ mod tests {
         });
     }
 
+    /// Waits for a note, which the sound's thread gets ready.
+    fn until_heard(app: &App) {
+        let speaker = app.speaker.clone();
+        app.until("a note is heard", move |_| {
+            speaker.is_open() && speaker.play(0.01) > 0.0
+        });
+    }
+
+    #[test]
+    fn notes_written_faster_than_the_sound_gets_ready_are_heard() {
+        on_window_thread(|| {
+            let app = App::new(&folder("faster"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            for fret in ["Write 1", "Write 2", "Write 4"] {
+                app.press(fret);
+            }
+            until_heard(&app);
+            assert_eq!(app.speaker.play(0.6), 0.0, "the last of them alone");
+        });
+    }
+
     #[test]
     fn a_note_is_written_in_silence_during_a_call() {
         on_window_thread(|| {
