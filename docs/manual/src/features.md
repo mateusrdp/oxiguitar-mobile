@@ -22,8 +22,9 @@ button there too.
 | One track at a time, chosen from a list: tablature where the track has one, else the staff | `a_page_shows_one_track_on_paper_or_on_one_long_sheet`, `every_layout_and_track_keeps_the_place_in_the_song`, `a_track_without_a_name_goes_by_its_number` |
 | Two layouts: one long page as wide as the screen, or sheets of paper | `a_page_shows_one_track_on_paper_or_on_one_long_sheet`, `every_layout_and_track_keeps_the_place_in_the_song`, `the_place_counts_the_sheets_above` |
 | A dark page | `a_page_is_engraved_and_its_tiles_drawn`, `the_dark_page_and_the_layout_stay_for_the_next_time` |
-| The layout, the zoom and the dark page are remembered | `the_look_of_the_page_is_remembered`, `the_dark_page_and_the_layout_stay_for_the_next_time`, `a_damaged_settings_file_is_left_alone` |
-| Every button and list can be put away; Back closes a list | `everything_over_the_page_can_be_put_away` |
+| The screen stays on while a song is open, playing or not, unless that is switched off; it always does while a song plays | `the_screen_stays_on_with_a_song_unless_it_is_switched_off` |
+| The layout, the zoom, the dark page and whether the screen stays on are remembered | `the_look_of_the_page_is_remembered`, `the_dark_page_and_the_layout_stay_for_the_next_time`, `a_damaged_settings_file_is_left_alone` |
+| Every button, row of buttons and list can be put away; Back closes a list | `everything_over_the_page_can_be_put_away` |
 | The last eight songs in a list, by title, each opening where it was left: as its file now is or, when that is gone, from the app's own copy | `recent_songs_open_from_their_copies_where_they_were_left`, `a_recent_file_is_read_again_or_opens_from_its_copy`, `a_file_is_known_by_its_address_or_by_what_is_in_it`, `only_a_few_songs_are_remembered`, `a_song_without_a_title_goes_by_its_file`, `songs_with_one_title_go_by_their_files` |
 | Plays with nothing added: every instrument and the drums, with the MIDI plugin and a sound set the app comes with | `plays_every_track_with_the_sounds_the_app_comes_with`, `a_song_is_made_ready_once_and_the_output_opens_for_it` |
 | Play and pause from one button. The cursor follows the audio clock: it shows the beat that is heard | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_line_moves_with_the_time_between_columns`, `the_beat_heard_is_boxed_across_its_system`, `the_song_ends_and_plays_again_from_its_start` |
@@ -35,6 +36,6 @@ button there too.
 | Sound sets the user adds, a SoundFont file or a folder with SFZ instruments, each picked for acoustic or electric guitars, basses, drums or the rest, and removed again | `sets_are_added_listed_and_removed`, `a_set_is_picked_for_a_kind_of_instrument`, `a_sound_set_is_added_picked_and_removed_while_a_song_plays`, `plays_an_sfz_instrument_where_it_is_picked` |
 | Sounds too big for the device's memory are taken back at the next start | `sounds_that_ended_the_app_are_not_loaded_again` |
 | The output is open only while something sounds, and stops when the app is left or the screen is turned off | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
-| A call, another player and unplugged headphones stop the sound; it isn't started again by itself. The screen stays on while it plays | `sounds_only_while_the_system_lets_it` |
+| A call, another player and unplugged headphones stop the sound; it isn't started again by itself | `sounds_only_while_the_system_lets_it` |
 | Headphones that are plugged in take the sound over | `the_sound_goes_on_through_another_output` |
 | Coming back, also after the system ended the app, shows the same song, track and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |

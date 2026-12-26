@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { IconButton, Lines, Look, LoopEnd, Sheet, SoundLine, SoundRow } from "parts.slint";
+import { Bar, IconButton, Lines, Look, LoopEnd, Sheet, SoundLine, SoundRow } from "parts.slint";
 
 // One tile of the page, in logical pixels at the zoom it was drawn for.
 export struct Tile {
@@ -41,6 +41,10 @@ export struct Stretch {
 
 // What is open over the page.
 export enum Panel { none, files, tracks, sounds }
+
+// The second bar of buttons, beside the first: one at a time, as each takes a
+// line of music from the page.
+export enum Row { none, screen, practice }
 
 // A sound set, and the kinds of instrument it is picked for: acoustic and
 // electric guitars, basses, drums and the rest.
@@ -85,6 +89,8 @@ export component AppWindow inherits Window {
     // The page as on paper, rather than as wide as the screen.
     in property <bool> pages;
     in property <bool> dark;
+    // Whether the screen stays on while nobody touches it.
+    in property <bool> awake;
 
     // Whether it plays, or is about to.
     in property <bool> playing;
@@ -100,8 +106,7 @@ export component AppWindow inherits Window {
     // Whether the bar is there; without it the page has the whole screen.
     in-out property <bool> bar: true;
     in-out property <Panel> panel: Panel.none;
-    // Whether the practice buttons are beside it.
-    in-out property <bool> practice;
+    in-out property <Row> beside: Row.none;
 
     callback open();
     callback reopen(int);
@@ -111,6 +116,7 @@ export component AppWindow inherits Window {
     callback choose-track(int);
     callback switch-pages();
     callback switch-dark();
+    callback switch-awake();
     callback play();
     // A set was picked, or no longer, for one of its kinds, in their order.
     callback pick-sound(int, int);
@@ -139,7 +145,7 @@ export component AppWindow inherits Window {
     // The bar is where the thumb is: at the bottom of a tall window, at the
     // right of a wide one, whose height is worth more.
     property <bool> wide: root.width > root.height;
-    property <length> bars: root.has-document && root.bar ? (root.practice ? 2 : 1) * Look.touch : 0px;
+    property <length> bars: root.has-document && root.bar ? (root.beside == Row.none ? 1 : 2) * Look.touch : 0px;
     property <length> bar-width: root.wide ? root.bars : 0px;
     property <length> bar-height: root.wide ? 0px : root.bars;
 
@@ -295,17 +301,13 @@ export component AppWindow inherits Window {
             clicked => { root.bar = true; }
         }
 
-        if root.has-document && root.bar: Rectangle {
-            property <int> count: 7;
-            // Every button takes the same part of the bar.
-            property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (self.count - 1);
-            property <length> step-y: root.wide ? (self.height - Look.touch) / (self.count - 1) : 0px;
-
+        if root.has-document && root.bar: bar := Bar {
+            wide: root.wide;
+            count: 6;
             x: root.wide ? parent.width - self.width : 0px;
             y: root.wide ? 0px : parent.height - self.height;
             width: root.wide ? Look.touch : parent.width;
             height: root.wide ? parent.height : Look.touch;
-            background: Look.bar;
 
             IconButton {
                 x: 0px;
@@ -318,48 +320,40 @@ export component AppWindow inherits Window {
                 }
             }
             IconButton {
-                x: 1 * parent.step-x;
-                y: 1 * parent.step-y;
+                x: 1 * bar.step-x;
+                y: 1 * bar.step-y;
                 icon: Icons.folder;
                 label: "Files";
                 on: root.panel == Panel.files;
                 clicked => { root.panel = root.panel == Panel.files ? Panel.none : Panel.files; }
             }
             IconButton {
-                x: 2 * parent.step-x;
-                y: 2 * parent.step-y;
+                x: 2 * bar.step-x;
+                y: 2 * bar.step-y;
                 icon: Icons.tracks;
                 label: "Tracks";
                 on: root.panel == Panel.tracks;
                 clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
             }
             IconButton {
-                x: 3 * parent.step-x;
-                y: 3 * parent.step-y;
-                icon: Icons.page;
-                label: "Pages";
-                on: root.pages;
-                clicked => { root.switch-pages(); }
+                x: 3 * bar.step-x;
+                y: 3 * bar.step-y;
+                icon: Icons.screen;
+                label: "Screen";
+                on: root.beside == Row.screen;
+                clicked => { root.beside = root.beside == Row.screen ? Row.none : Row.screen; }
             }
             IconButton {
-                x: 4 * parent.step-x;
-                y: 4 * parent.step-y;
-                icon: Icons.moon;
-                label: "Dark page";
-                on: root.dark;
-                clicked => { root.switch-dark(); }
-            }
-            IconButton {
-                x: 5 * parent.step-x;
-                y: 5 * parent.step-y;
+                x: 4 * bar.step-x;
+                y: 4 * bar.step-y;
                 icon: Icons.practice;
                 label: "Practice";
-                on: root.practice;
-                clicked => { root.practice = !root.practice; }
+                on: root.beside == Row.practice;
+                clicked => { root.beside = root.beside == Row.practice ? Row.none : Row.practice; }
             }
             IconButton {
-                x: 6 * parent.step-x;
-                y: 6 * parent.step-y;
+                x: 5 * bar.step-x;
+                y: 5 * bar.step-y;
                 icon: root.playing ? Icons.pause : Icons.play;
                 filled: !root.playing;
                 label: root.playing ? "Pause" : "Play";
@@ -367,16 +361,47 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.has-document && root.bar && root.practice: Rectangle {
-            property <int> count: 7;
-            property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (self.count - 1);
-            property <length> step-y: root.wide ? (self.height - Look.touch) / (self.count - 1) : 0px;
-
+        if root.has-document && root.bar && root.beside == Row.screen: screen := Bar {
+            wide: root.wide;
+            count: 3;
             x: root.wide ? view.width : 0px;
             y: root.wide ? 0px : view.height;
             width: root.wide ? Look.touch : parent.width;
             height: root.wide ? parent.height : Look.touch;
-            background: Look.bar;
+
+            IconButton {
+                x: 0px;
+                y: 0px;
+                icon: Icons.page;
+                label: "Pages";
+                on: root.pages;
+                clicked => { root.switch-pages(); }
+            }
+            IconButton {
+                x: 1 * screen.step-x;
+                y: 1 * screen.step-y;
+                icon: Icons.moon;
+                label: "Dark page";
+                on: root.dark;
+                clicked => { root.switch-dark(); }
+            }
+            IconButton {
+                x: 2 * screen.step-x;
+                y: 2 * screen.step-y;
+                icon: Icons.cup;
+                label: "Keep the screen on";
+                on: root.awake;
+                clicked => { root.switch-awake(); }
+            }
+        }
+
+        if root.has-document && root.bar && root.beside == Row.practice: practice := Bar {
+            wide: root.wide;
+            count: 7;
+            x: root.wide ? view.width : 0px;
+            y: root.wide ? 0px : view.height;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
 
             IconButton {
                 x: 0px;
@@ -387,32 +412,32 @@ export component AppWindow inherits Window {
                 clicked => { root.switch-loop(); }
             }
             IconButton {
-                x: 1 * parent.step-x;
-                y: 1 * parent.step-y;
+                x: 1 * practice.step-x;
+                y: 1 * practice.step-y;
                 icon: Icons.count-in;
                 label: "Count-in";
                 on: root.count-in;
                 clicked => { root.switch-count-in(); }
             }
             IconButton {
-                x: 2 * parent.step-x;
-                y: 2 * parent.step-y;
+                x: 2 * practice.step-x;
+                y: 2 * practice.step-y;
                 icon: Icons.metronome;
                 label: "Metronome";
                 on: root.metronome;
                 clicked => { root.switch-metronome(); }
             }
             IconButton {
-                x: 3 * parent.step-x;
-                y: 3 * parent.step-y;
+                x: 3 * practice.step-x;
+                y: 3 * practice.step-y;
                 icon: Icons.minus;
                 label: "Slower";
                 clicked => { root.change-speed(root.speed - 5); }
             }
             // A tap on the number is back to the song's own speed.
             Rectangle {
-                x: 4 * parent.step-x;
-                y: 4 * parent.step-y;
+                x: 4 * practice.step-x;
+                y: 4 * practice.step-y;
                 width: Look.touch;
                 height: Look.touch;
                 accessible-role: button;
@@ -429,15 +454,15 @@ export component AppWindow inherits Window {
                 }
             }
             IconButton {
-                x: 5 * parent.step-x;
-                y: 5 * parent.step-y;
+                x: 5 * practice.step-x;
+                y: 5 * practice.step-y;
                 icon: Icons.plus;
                 label: "Faster";
                 clicked => { root.change-speed(root.speed + 5); }
             }
             IconButton {
-                x: 6 * parent.step-x;
-                y: 6 * parent.step-y;
+                x: 6 * practice.step-x;
+                y: 6 * practice.step-y;
                 icon: Icons.sounds;
                 label: "Sounds";
                 on: root.panel == Panel.sounds;

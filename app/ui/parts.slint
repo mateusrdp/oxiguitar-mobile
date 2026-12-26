@@ -51,6 +51,18 @@ export component IconButton inherits Rectangle {
     touch := TouchArea { enabled: root.enabled; }
 }
 
+// A bar of buttons, along the bottom of a tall window or the right of a wide
+// one. The button `n` of `count` is at `n * step-x`, `n * step-y`: every one
+// takes the same part of it.
+export component Bar inherits Rectangle {
+    in property <bool> wide;
+    in property <int> count;
+    out property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (root.count - 1);
+    out property <length> step-y: root.wide ? (self.height - Look.touch) / (root.count - 1) : 0px;
+
+    background: Look.bar;
+}
+
 // One line of a list: a name, and whether it is the chosen one.
 export component Line inherits Rectangle {
     in property <string> text;

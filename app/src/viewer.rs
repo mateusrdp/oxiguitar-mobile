@@ -58,6 +58,9 @@ pub struct System {
     /// during a phone call, say. While it sounds, the system stops it with
     /// [`silence`].
     pub sounding: Box<dyn Fn(bool) -> bool>,
+    /// The screen stays on, touched or not (`true`), or turns off when the
+    /// system would have it so. Only while the app is in front.
+    pub awake: Box<dyn Fn(bool)>,
     /// Asks the user for a sound set, a folder (`true`) or a file, and copies
     /// it into an empty folder. It says so through [`adding`] and
     /// [`sounds_added`].
@@ -157,6 +160,9 @@ struct State {
     prepare: Box<dyn Fn() -> Prepare>,
     output: Output,
     sounding: Box<dyn Fn(bool) -> bool>,
+    awake: Box<dyn Fn(bool)>,
+    /// What `awake` was last told.
+    kept_awake: bool,
     sound: Option<Sound>,
     player: Player,
     /// Where the page was last left for the cursor to be in sight, and the
@@ -291,6 +297,8 @@ pub(crate) fn window(
         prepare,
         output: system.output,
         sounding: system.sounding,
+        awake: system.awake,
+        kept_awake: false,
         sound: None,
         player: Player::new(),
         turned: None,
@@ -402,6 +410,13 @@ pub(crate) fn window(
     }));
     ui.on_switch_dark(with(&state, &ui, |s, ui| {
         change_view(s, ui, |s| s.view.dark = !s.view.dark);
+    }));
+    ui.on_switch_awake(with(&state, &ui, |s, ui| {
+        let mut s = s.borrow_mut();
+        s.view.awake = !s.view.awake;
+        kept::set(&s.settings, View::KEY, &s.view);
+        show_view(&s, ui);
+        keep_awake(&mut s);
     }));
     ui.on_choose_track({
         let (state, ui) = (state.clone(), ui.as_weak());
@@ -572,6 +587,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         };
         s.document = Some(document);
         s.player.new_song();
+        keep_awake(&mut s);
         playing::show_controls(&s, ui);
         list_recent(&s, ui);
         ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
@@ -621,7 +637,19 @@ fn show_view(s: &State, ui: &AppWindow) {
     let paper = page::theme(s.view.dark).page;
     ui.set_pages(s.view.pages);
     ui.set_dark(s.view.dark);
+    ui.set_awake(s.view.awake);
     ui.set_paper_colour(Color::from_rgb_u8(paper.r, paper.g, paper.b));
+}
+
+/// Has the screen stay on, or not: a song lasts longer than a screen does by
+/// itself, and who reads it has no hand free. Without a song there is nothing
+/// to read.
+fn keep_awake(s: &mut State) {
+    let awake = s.document.is_some() && (s.view.awake || s.player.plays());
+    if awake != s.kept_awake {
+        s.kept_awake = awake;
+        (s.awake)(awake);
+    }
 }
 
 /// Keeps what is in sight as the place to go back to. While an engraving is
@@ -838,6 +866,7 @@ mod tests {
             let bar = bar_on_top();
             assert!(bar > 4, "bar {bar}");
 
+            app.press("Screen");
             app.press("Pages");
             app.until("the pages are drawn", |ui| ui.get_pages() && is_drawn(ui));
             assert_eq!(bar_on_top(), bar);
@@ -863,6 +892,7 @@ mod tests {
             {
                 let app = App::new(&data);
                 app.open("song.gp");
+                app.press("Screen");
                 app.press("Dark page");
                 app.press("Pages");
             }
@@ -873,6 +903,33 @@ mod tests {
                 app.ui.get_paper_colour(),
                 Color::from_rgb_u8(paper.r, paper.g, paper.b)
             );
+        });
+    }
+
+    #[test]
+    fn the_screen_stays_on_with_a_song_unless_it_is_switched_off() {
+        on_window_thread(|| {
+            let data = folder("awake");
+            {
+                let app = App::new(&data);
+                assert!(!app.awake.get(), "nothing to read yet");
+                app.open("song.gp");
+                assert!(app.ui.get_awake() && app.awake.get(), "from the start");
+                app.press("Screen");
+                app.press("Keep the screen on");
+                assert!(!app.ui.get_awake() && !app.awake.get());
+                // Whoever plays along has no hand free.
+                app.press("Play");
+                assert!(app.awake.get(), "while it plays");
+                app.press("Pause");
+                assert!(!app.awake.get());
+            }
+            let app = App::new(&data);
+            app.until("the song is back", is_drawn);
+            assert!(!app.awake.get(), "remembered");
+            app.press("Screen");
+            app.press("Keep the screen on");
+            assert!(app.awake.get());
         });
     }
 
@@ -890,6 +947,15 @@ mod tests {
             app.until("the tracks are gone", |ui| ui.get_panel() == Panel::None);
             let covered = app.covered.clone();
             app.until("Back is the system's", move |_| !covered.get());
+
+            for row in ["Screen", "Practice", "Screen"] {
+                app.press(row);
+                app.until("the row takes a line of the page", move |ui| {
+                    ui.get_view_height() == tall - 52.0
+                });
+            }
+            app.press("Screen");
+            app.until("the row is gone", move |ui| ui.get_view_height() == tall);
 
             app.press("Tracks");
             app.press("Hide the buttons");
