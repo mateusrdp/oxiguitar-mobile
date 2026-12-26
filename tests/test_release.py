@@ -10,12 +10,16 @@ Every key here is made for the test and thrown away with it.
 
 import base64
 import hashlib
+import io
 import os
 import re
+import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -64,12 +68,30 @@ class Release(unittest.TestCase):
     def tearDownClass(cls):
         cls.kept.cleanup()
 
-    def apk(self, name, version="1.2.3"):
-        """An APK that holds nothing but a manifest, without a signature."""
+    def apk(self, name, version="1.2.3", app=APP, asks="", application='android:hasCode="false"', abi="arm64-v8a", page=16384, aligned=True, dex=b""):
+        """An APK with a manifest and one library, both of a few lines, without
+        a signature."""
         manifest, out = self.folder / "AndroidManifest.xml", self.folder / f"{name}.apk"
-        manifest.write_text(f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{APP}"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" /><application android:hasCode="false" /></manifest>')
+        manifest.write_text(f'<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="{app}"><uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />{asks}<application {application} /></manifest>')
         code, said = run(TOOLS / "aapt2", "link", "-o", out, "-I", PLATFORM / "android.jar", "--manifest", manifest, "--version-name", version, "--version-code", version_code(version))
         self.assertEqual(code, 0, said)
+        # The start of a 64-bit library with one part to load, twice: as it is,
+        # and in a plugin's file.
+        library = struct.pack("<16sHHIQQQIHHHHHH", b"\x7fELF\x02\x01\x01", 3, 183, 1, 0, 64, 0, 0, 64, 56, 1, 0, 0, 0) + struct.pack("<IIQQQQQQ", 1, 5, 0, 0, 0, 120, 120, page)
+        plugin = io.BytesIO()
+        with tarfile.open(fileobj=plugin, mode="w") as members:
+            member = tarfile.TarInfo("plugin.so")
+            member.size = len(library)
+            members.addfile(member, io.BytesIO(library))
+        with zipfile.ZipFile(out, "a") as files:
+            files.writestr("assets/plugins/a.oxp", plugin.getvalue())
+            files.writestr(f"lib/{abi}/liboxiguitar.so", library)
+            if dex:
+                files.writestr("classes.dex", dex)
+        if aligned:
+            loose = out.rename(out.with_suffix(".loose"))
+            code, said = run(TOOLS / "zipalign", "-f", "-P", "16", "4", loose, out)
+            self.assertEqual(code, 0, said)
         return out
 
     def signed(self, apk, key):
@@ -99,8 +121,36 @@ class Release(unittest.TestCase):
         self.assertEqual(self.certificates(debug), [self.other.fingerprint])
         self.assertEqual(self.certificates(self.signed(debug, self.key)), [self.key.fingerprint])
 
-    def check(self, apk, *options):
-        return run(sys.executable, ROOT / "scripts/check-apk.py", apk, *options)
+    def check(self, apk, *options, version="1.2.3"):
+        return run(sys.executable, ROOT / "scripts/check-apk.py", apk, "--abi", "arm64-v8a", "--version", version, *options)
+
+    def refused(self, why, apk, *options, **asked):
+        code, said = self.check(apk, *options, **asked)
+        self.assertIn(why, said)
+        self.assertNotEqual(code, 0)
+
+    def test_an_apk_that_is_not_what_it_has_to_be_does_not_go_out(self):
+        code, said = self.check(self.signed(self.apk("right"), self.key))
+        self.assertEqual(code, 0, said)
+        for why, asked in (
+            ("asks for the permission android.permission.INTERNET", {"asks": '<uses-permission android:name="android.permission.INTERNET" />'}),
+            ("its versionName is 1.2.4, not 1.2.3", {"version": "1.2.4"}),
+            ("its name is org.example.app", {"app": "org.example.app"}),
+            ("its debuggable is True", {"application": 'android:hasCode="false" android:debuggable="true"'}),
+            ("its processors is x86_64", {"abi": "x86_64"}),
+            ("plugins/a.oxp/plugin.so isn't built for 16 KB pages", {"page": 4096}),
+            ("something of Google's", {"dex": b"Lcom/google/android/gms/Any;"}),
+        ):
+            with self.subTest(why):
+                self.refused(why, self.signed(self.apk("wrong", **asked), self.key))
+        self.refused("aren't aligned", self.apk("loose", aligned=False))
+
+    def test_a_release_is_an_update_of_the_one_before(self):
+        before = self.signed(self.apk("before", version="1.2.2"), self.key)
+        code, said = self.check(self.signed(self.apk("after"), self.key), "--before", before)
+        self.assertEqual(code, 0, said)
+        self.refused("isn't higher than 1002002", self.signed(self.apk("same", version="1.2.2"), self.key), "--before", before, version="1.2.2")
+        self.refused("isn't signed by the key of the release before", self.signed(self.apk("stolen"), self.other), "--before", before)
 
     def test_only_an_apk_signed_with_the_release_key_goes_out(self):
         apk, certificate = self.apk("app"), self.folder / "certificate.sha256"
