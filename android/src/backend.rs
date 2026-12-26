@@ -78,6 +78,7 @@ pub(crate) fn init(app: AndroidApp) -> Result<(), slint::platform::SetPlatformEr
         renderer: FemtoVGOpenGLRenderer::new_suspended(),
         app: app.clone(),
         redraw: Cell::new(false),
+        measured: Cell::default(),
         shown: Cell::new(false),
         touches: Touches::default(),
     });
@@ -169,6 +170,8 @@ struct AndroidWindow {
     renderer: FemtoVGOpenGLRenderer,
     app: AndroidApp,
     redraw: Cell<bool>,
+    /// The size that Slint was last told.
+    measured: Cell<PhysicalSize>,
     /// Whether Android has given a window to draw in.
     shown: Cell<bool>,
     touches: Touches,
@@ -225,9 +228,11 @@ impl AndroidWindow {
             .map_or(1.0, |dpi| dpi as f32 / 160.0);
         self.window
             .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor })?;
+        let size = self.size();
+        self.measured.set(size);
         self.window
             .dispatch_event_with_result(WindowEvent::Resized {
-                size: self.size().to_logical(scale_factor),
+                size: size.to_logical(scale_factor),
             })?;
         WindowInner::from_pub(&self.window)
             .set_window_item_safe_area(self.insets().to_logical(scale_factor));
@@ -384,6 +389,13 @@ impl Platform for Android {
             }
             if w.shown.get() && (w.redraw.take() || w.window.has_active_animations()) {
                 w.renderer.render()?;
+                // Android can say that the window has another size before the
+                // window itself knows it. No event follows when it does, so
+                // without this a turned tablet may keep the page as it was
+                // for the other way up.
+                if w.size() != w.measured.get() {
+                    w.measure()?;
+                }
             }
         }
     }

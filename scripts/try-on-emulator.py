@@ -673,6 +673,9 @@ def tablets():
         # Two pixels for each logical one, as such tablets have.
         shell("wm density 320")
         shell(f"wm size {width}x{height}")
+        # A new size and a turn at once, which no tablet has, can leave
+        # Android 8 showing only the part of the window that both have.
+        time.sleep(4)
         for way, rotation, size in (("upright", 0, (width, height)), ("turned", 1, (height, width))):
             # Turned as in the hand: Android 8 loses touches on a screen that
             # is only given the other shape.
