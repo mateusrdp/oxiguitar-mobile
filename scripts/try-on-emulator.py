@@ -31,7 +31,7 @@ DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
 # The buttons of the bar and of the two rows it opens, in order, and their
 # colour and height (app/ui).
-BUTTONS = ["hide", "files", "tracks", "screen", "practice", "play"]
+BUTTONS = ["hide", "files", "tracks", "screen", "practice", "scroll", "play"]
 SCREEN = ["pages", "dark", "awake"]
 PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
@@ -302,6 +302,31 @@ def middle_of(image, colour):
     return line and ((line[0] + line[2]) / 2, box[3] - 4)
 
 
+def has_output():
+    """Whether Android's mixer has the app among those it plays."""
+    return re.search(rf"\b{shell(f'pidof {APP}').strip()}\b", shell("dumpsys media.audio_flinger")) is not None
+
+
+def has_focus():
+    return APP in shell("dumpsys audio").split("Audio Focus stack")[-1][:2000]
+
+
+def scrolling():
+    """The page that scrolls by itself, before anything has played."""
+    expect("opens a song to scroll", hand_over("band.mid"))
+    time.sleep(2)
+    push("scroll")
+    time.sleep(2)
+    first = cursor(shot("5-scrolling"))
+    time.sleep(3)
+    second = cursor(shot("5-scrolling-on"))
+    expect("scrolls by itself", first and second and first != second)
+    expect("opens no sound output to scroll", not has_output())
+    expect("leaves the sound to other apps", not has_focus())
+    push("scroll")
+    expect("the same button stops it", stands_still())
+
+
 def practice():
     """The practice buttons, while it plays."""
     push("practice")
@@ -379,7 +404,7 @@ def stands_still():
 
 def interrupted():
     """What stops the sound, on a phone that plays."""
-    expect("has the sound to itself", APP in shell("dumpsys audio").split("Audio Focus stack")[-1][:2000])
+    expect("has the sound to itself", has_focus())
 
     # Only the system may say this, and root.
     shell("am broadcast -a android.media.AUDIO_BECOMING_NOISY")
@@ -424,8 +449,7 @@ def playing():
     time.sleep(2)
     first = shot("6-playing")
     expect("plays, with a cursor", cursor(first) is not None)
-    streams = shell("dumpsys media.audio_flinger")
-    expect("a sound output is open", re.search(r"AAudio|FastMixer|Output thread", streams))
+    expect("a sound output is open", has_output())
     time.sleep(3)
     second = shot("6-playing-on")
     expect("the cursor moves", cursor(second) not in (None, cursor(first)))
@@ -535,6 +559,7 @@ def main():
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
+    scrolling()
     screen()
     playing()
 

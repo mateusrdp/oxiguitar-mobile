@@ -11,4 +11,5 @@
 - For practice, in a second bar that comes and goes: a loop with ends to drag, a count-in, a metronome, and the speed from 25 to 200 %.
 - Sound sets of the user's own: SoundFont files and folders with SFZ instruments, picked for acoustic guitars, electric guitars, basses, drums or everything else.
 - The sound stops for a call, for another player, when headphones are unplugged, and when the app is left or the screen is turned off.
+- Scrolling by itself: the page follows the song as while it plays, but silently, so a backing track in another app goes on. The page now turns before the last line in sight, so the next one can be read ahead.
 - The screen stays on while a song is open, playing or not, with a button to switch that off.

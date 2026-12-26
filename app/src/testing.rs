@@ -66,6 +66,8 @@ pub(crate) struct App {
     pub(crate) sounding: Rc<Cell<Option<bool>>>,
     /// What the app last said of [`System::awake`].
     pub(crate) awake: Rc<Cell<bool>>,
+    /// How far the app's clock is ahead of the computer's.
+    ahead: Rc<Cell<Duration>>,
     /// The folder a sound set was last asked for.
     pub(crate) asked_sounds: Rc<Cell<Option<PathBuf>>>,
     touches: Touches,
@@ -109,8 +111,13 @@ impl App {
                 }
             }),
         };
+        let ahead = Rc::new(Cell::new(Duration::ZERO));
+        let now = Rc::new({
+            let ahead = ahead.clone();
+            move || Instant::now() + ahead.get()
+        });
         let parse = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
-        let ui = window(system, kept::load(data), parse, Box::new(prepare)).unwrap();
+        let ui = window(system, kept::load(data), parse, Box::new(prepare), now).unwrap();
         ui.window().set_size(PhysicalSize::new(411, 860));
         ui.show().unwrap();
         App {
@@ -120,9 +127,27 @@ impl App {
             may_sound,
             sounding,
             awake,
+            ahead,
             asked_sounds,
             touches: Touches::default(),
         }
+    }
+
+    /// Has the app's clock go on at once, and the window catch up.
+    pub(crate) fn pass(&self, seconds: f64) {
+        self.ahead
+            .set(self.ahead.get() + Duration::from_secs_f64(seconds));
+        self.frames();
+    }
+
+    /// Lets the window draw what has changed.
+    pub(crate) fn frames(&self) {
+        // Two: a clock is read in one, and drawn by the next.
+        let (n, drawn) = (Rc::new(Cell::new(0)), 2);
+        self.until("frames are drawn", move |_| {
+            n.set(n.get() + 1);
+            n.get() > drawn
+        });
     }
 
     /// Opens [`song`] under a name, and waits for it.
@@ -204,14 +229,12 @@ pub(crate) fn song(name: &str) -> Document {
         }],
         ..Track::default()
     };
-    Document {
-        name: name.to_owned(),
-        score: Arc::new(Score {
-            master_bars: vec![MasterBar::default(); 160],
-            tracks: vec![track("First"), track("Second")],
-            ..Score::new()
-        }),
-    }
+    let score = Score {
+        master_bars: vec![MasterBar::default(); 160],
+        tracks: vec![track("First"), track("Second")],
+        ..Score::new()
+    };
+    Document::new(name, score)
 }
 
 /// An output that plays only when a test tells it to.

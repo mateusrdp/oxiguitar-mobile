@@ -10,6 +10,7 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use oxiguitar_display::Rect;
 use oxiguitar_host::SharedSettings;
@@ -21,7 +22,7 @@ use crate::document::{Document, Reader};
 use crate::kept::{self, View};
 use crate::page::{self, Ask, Shape, Tell};
 use crate::place::{self, Place};
-use crate::player::Player;
+use crate::player::{Now, Player};
 use crate::recent::{File, Recent};
 use crate::sound::{Output, Prepare, Sound};
 use crate::sounds;
@@ -96,7 +97,7 @@ pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Se
 /// The sound has to stop: another app needs to be heard, or the headphones it
 /// played to are gone. Any thread may say so.
 pub fn silence() {
-    on_window(playing::stop);
+    on_window(playing::silence);
 }
 
 /// The sound set called `name` is being copied: it can take minutes.
@@ -272,18 +273,20 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
         let reader = reader.clone();
         Box::new(move |score| reader().prepare(score))
     });
-    let ui = window(system, settings, parse, prepare)?;
+    let ui = window(system, settings, parse, prepare, Rc::new(Instant::now))?;
     let ran = ui.run();
     HERE.set(None);
     ran
 }
 
-/// Makes the window, over what was kept in `settings`.
+/// Makes the window, over what was kept in `settings`. The page scrolls by the
+/// clock `now`.
 pub(crate) fn window(
     system: System,
     settings: SharedSettings,
     parse: Parse,
     prepare: Box<dyn Fn() -> Prepare>,
+    now: Now,
 ) -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(State {
@@ -300,7 +303,7 @@ pub(crate) fn window(
         awake: system.awake,
         kept_awake: false,
         sound: None,
-        player: Player::new(),
+        player: Player::new(now),
         turned: None,
         view: kept::get(&settings, View::KEY),
         settings,
@@ -358,6 +361,7 @@ pub(crate) fn window(
         }
     });
     ui.on_play(with(&state, &ui, playing::toggle));
+    ui.on_scroll(with(&state, &ui, playing::scroll));
     ui.on_switch_loop(with(&state, &ui, playing::switch_loop));
     ui.on_switch_count_in(with(&state, &ui, |s, ui| {
         playing::set(s, ui, |p| p.set_count_in(!p.count_in()));
@@ -585,8 +589,8 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
                 (0, Place::TOP)
             }
         };
+        s.player.new_song(document.times.clone());
         s.document = Some(document);
-        s.player.new_song();
         keep_awake(&mut s);
         playing::show_controls(&s, ui);
         list_recent(&s, ui);
@@ -645,7 +649,7 @@ fn show_view(s: &State, ui: &AppWindow) {
 /// itself, and who reads it has no hand free. Without a song there is nothing
 /// to read.
 fn keep_awake(s: &mut State) {
-    let awake = s.document.is_some() && (s.view.awake || s.player.plays());
+    let awake = s.document.is_some() && (s.view.awake || s.player.plays() || s.player.scrolls());
     if awake != s.kept_awake {
         s.kept_awake = awake;
         (s.awake)(awake);
@@ -838,7 +842,6 @@ mod tests {
     use crate::kept::tests::folder;
     use crate::testing::{App, file, on_window_thread};
     use slint::Model;
-    use std::cell::Cell;
 
     /// The first bar of the line of music at the top of the view.
     fn bar_on_top() -> usize {
@@ -1106,12 +1109,7 @@ mod tests {
     /// Plays a little through the speaker and lets the window catch up.
     fn listen(app: &App, seconds: f64) {
         app.speaker.play(seconds);
-        // Two frames: the clock is read in one, and drawn by the next.
-        let (n, drawn) = (Rc::new(Cell::new(0)), 2);
-        app.until("frames are drawn", move |_| {
-            n.set(n.get() + 1);
-            n.get() > drawn
-        });
+        app.frames();
     }
 
     #[test]
@@ -1168,9 +1166,10 @@ mod tests {
             // 45 bars of two seconds: far below the first screen.
             listen(&app, 90.0);
             app.until("the page has turned", |ui| ui.get_view_y() < 0.0);
+            // The next line too, which is read before it is played.
             let in_sight = |ui: &AppWindow| {
                 let (c, y) = (ui.get_cursor(), -ui.get_view_y());
-                c.top >= y && c.top + c.height <= y + ui.get_view_height()
+                c.top >= y && c.top + 2.0 * c.height <= y + ui.get_view_height()
             };
             assert!(in_sight(&app.ui));
             // Back to the top by hand: it stays there for the rest of the
@@ -1180,6 +1179,70 @@ mod tests {
             assert_eq!(app.ui.get_view_y(), 0.0);
             listen(&app, 12.0);
             app.until("the next line turns it", in_sight);
+        });
+    }
+
+    #[test]
+    fn scrolls_by_itself_without_a_sound() {
+        on_window_thread(|| {
+            let app = App::new(&folder("scrolls"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.may_sound.set(false);
+            app.press("Scroll");
+            assert!(app.ui.get_scrolling() && app.awake.get());
+            let start = app.ui.get_cursor();
+            assert!(start.shown);
+            app.pass(0.5);
+            assert!(app.ui.get_cursor().x > start.x, "it moves");
+            app.pass(90.0);
+            let (c, y) = (app.ui.get_cursor(), -app.ui.get_view_y());
+            assert!(y > 0.0, "the page has turned");
+            // The line it is at and the one after it.
+            assert!(c.top >= y && c.top + c.height * 2.0 < y + app.ui.get_view_height());
+            // What stops a sound has nothing to stop.
+            silence();
+            app.frames();
+            assert!(app.ui.get_scrolling());
+
+            app.press("Stop scrolling");
+            let paused = app.ui.get_cursor();
+            app.pass(10.0);
+            assert_eq!(app.ui.get_cursor(), paused);
+            app.press("Scroll");
+            leaving();
+            assert!(!app.ui.get_scrolling(), "leaving pauses it");
+            // The system was never asked for anything.
+            assert_eq!(app.sounding.get(), None);
+            assert!(HERE.with_borrow(|h| h.as_ref().unwrap().0.borrow().sound.is_none()));
+        });
+    }
+
+    #[test]
+    fn playing_and_scrolling_take_over_from_each_other() {
+        on_window_thread(|| {
+            let app = App::new(&folder("take-over"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Scroll");
+            app.pass(21.0);
+            // During a call it can't play, and the page goes on.
+            app.may_sound.set(false);
+            app.press("Play");
+            assert!(app.ui.get_scrolling() && !app.ui.get_playing());
+            app.may_sound.set(true);
+            app.press("Play");
+            assert!(app.ui.get_playing() && !app.ui.get_scrolling());
+            app.speaker.until_open(true);
+            listen(&app, 0.1);
+            let there = app.ui.get_cursor();
+            assert!(there.top > 200.0, "where it had scrolled to: {there:?}");
+            app.press("Scroll");
+            assert!(app.ui.get_scrolling() && !app.ui.get_playing());
+            assert_eq!(app.sounding.get(), Some(false), "the sound is given back");
+            app.frames();
+            let on = app.ui.get_cursor();
+            assert!(on.top == there.top && on.x >= there.x, "{on:?} {there:?}");
         });
     }
 
