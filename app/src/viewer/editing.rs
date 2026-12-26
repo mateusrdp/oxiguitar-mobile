@@ -438,9 +438,7 @@ mod tests {
             assert_eq!(notes(1, 2), [(1, 5)]);
             assert_eq!(app.ui.get_key_here(), 5);
             assert_eq!(app.sounding.get(), Some(true));
-            app.speaker.until_open(true);
-            app.frames();
-            assert!(app.speaker.play(0.05) > 0.0, "it is heard");
+            until_heard(&app);
             assert!(!app.ui.get_playing());
             // A quarter at 120, and no more of the song.
             assert_eq!(app.speaker.play(1.5), 0.0);
@@ -455,9 +453,7 @@ mod tests {
             app.frames();
             app.speaker.play(0.6);
             app.press("Write 0");
-            app.frames();
-            app.wait(50);
-            assert!(app.speaker.play(0.05) > 0.0);
+            until_heard(&app);
             for _ in 0..3 {
                 app.press("Undo");
             }
@@ -465,8 +461,13 @@ mod tests {
             assert!(!app.ui.get_can_undo());
 
             // The output closes by itself, and the sound is given back.
-            app.speaker.play(2.45);
-            app.speaker.until_open(false);
+            let speaker = app.speaker.clone();
+            app.until("it closes", move |_| {
+                if speaker.is_open() {
+                    speaker.play(0.01);
+                }
+                !speaker.is_open()
+            });
             let sounding = app.sounding.clone();
             app.until("others may sound", move |_| sounding.get() == Some(false));
             // The song then plays as it now is, from the caret.
@@ -476,6 +477,29 @@ mod tests {
             app.frames();
             assert!(app.speaker.play(0.05) > 0.0);
             assert!(app.speaker.play(0.6) > 0.0, "the next beat too");
+        });
+    }
+
+    /// Waits for a note, which the sound's thread gets ready.
+    fn until_heard(app: &App) {
+        let speaker = app.speaker.clone();
+        app.until("a note is heard", move |_| {
+            speaker.is_open() && speaker.play(0.01) > 0.0
+        });
+    }
+
+    #[test]
+    fn notes_written_faster_than_the_sound_gets_ready_are_heard() {
+        on_window_thread(|| {
+            let app = App::new(&folder("faster"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            for fret in ["Write 1", "Write 2", "Write 4"] {
+                app.press(fret);
+            }
+            until_heard(&app);
+            assert_eq!(app.speaker.play(0.6), 0.0, "the last of them alone");
         });
     }
 
@@ -494,8 +518,7 @@ mod tests {
             // One that comes while a note sounds ends it.
             app.may_sound.set(true);
             app.press("Write 0");
-            app.speaker.until_open(true);
-            app.frames();
+            until_heard(&app);
             crate::viewer::silence();
             let sounding = app.sounding.clone();
             app.until("it is given back", move |_| sounding.get() == Some(false));

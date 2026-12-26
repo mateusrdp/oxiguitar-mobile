@@ -298,6 +298,10 @@ def editing():
     # What is lit on the strip changes too: only the page counts.
     page = (0, before.height // 8, before.width, int(bottom - 2 * LINE * density()))
     expect("a press on the strip writes a note", ImageChops.difference(before.crop(page), written.crop(page)).getbbox())
+    # The notes ring for 2.5 s, and the output closes.
+    time.sleep(5)
+    idle = busy(3)
+    expect(f"and the app then sleeps ({idle})", idle < 10)
     push("undo")
     undone = shot("5-edit-undone")
     expect("undo takes it back", not ImageChops.difference(before.crop(page), undone.crop(page)).getbbox())
@@ -736,9 +740,10 @@ def main():
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
-    editing()
+    # Before anything has sounded.
     scrolling()
     eink()
+    editing()
     screen()
     playing()
 
