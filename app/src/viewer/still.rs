@@ -10,7 +10,7 @@
 use oxiguitar_display::Rect;
 use slint::{Model, ModelRc, Timer, TimerMode, VecModel};
 
-use super::{AppWindow, Shared, State, here, playing};
+use super::{AppWindow, Shared, State, editing, here, playing};
 use crate::canvas::Sheets;
 use crate::place;
 use crate::ui::{Paper, Tile};
@@ -65,6 +65,26 @@ impl Still {
     pub(super) fn go(&mut self, at: (f32, f32)) {
         let page = self.next.take().and_then(|n| n.page);
         self.next = Some(Next { at, page });
+    }
+
+    /// The page was changed in places: the tiles that `lasts` tells are those
+    /// of the new one too, here and among `shown`, the window's.
+    pub(super) fn change(
+        &mut self,
+        page: Canvas,
+        at: (f32, f32),
+        shown: impl Iterator<Item = ((u32, u32), Tile)>,
+        lasts: impl Fn((u32, u32)) -> bool,
+    ) {
+        self.held.retain(|(tile, _)| lasts(*tile));
+        // The window may still show an older page than the one that changed.
+        if !self.is_outdated() {
+            self.held.extend(shown.filter(|(tile, _)| lasts(*tile)));
+        }
+        self.next = Some(Next {
+            at,
+            page: Some(page),
+        });
     }
 
     pub(super) fn hold(&mut self, at: (u32, u32), tile: Tile) {
@@ -194,6 +214,7 @@ pub(super) fn settle(state: &Shared, ui: &AppWindow) {
         playing::show_controls(&state.borrow(), ui);
         // The lines of music hold other bars now.
         playing::moved(state, ui);
+        editing::follow(state, ui);
     }
     ask(&mut state.borrow_mut(), ui);
 }

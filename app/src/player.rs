@@ -161,6 +161,11 @@ impl Player {
         matches!(self.state, State::Scrolling(_))
     }
 
+    /// Whether it does either: nothing changes the song meanwhile.
+    pub(crate) fn goes(&self) -> bool {
+        self.state != State::Stopped
+    }
+
     pub(crate) fn at(&self) -> Option<At> {
         self.at
     }
@@ -174,6 +179,15 @@ impl Player {
         self.time = None;
         self.looped = None;
         self.speed = 100;
+    }
+
+    /// The song was changed: its bars may play at other times. Said before it
+    /// goes on, never while it does.
+    pub(crate) fn changed_song(&mut self, times: Arc<Times>) {
+        let bars = times.map.visits.iter().map(|v| v.visit.bar).max();
+        self.looped = self.looped.filter(|(_, last)| Some(*last) <= bars);
+        self.times = Some(times);
+        self.time = None;
     }
 
     /// Play was pressed: the sound's thread is to get ready.

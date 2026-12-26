@@ -4,15 +4,19 @@
 //! The window's side of the player: the play button, a tap on the page, the
 //! cursor, and the page turning to keep it in sight.
 
+use std::sync::Arc;
+
 use oxiguitar_edit::onsets;
 
 use slint::{ModelRc, VecModel};
 
-use super::{AppWindow, Shared, State, ask_tiles, keep_awake, note_place, on_window, still};
+use super::{
+    AppWindow, Shared, State, ask_tiles, editing, keep_awake, note_place, on_window, still,
+};
 use crate::cursor;
 use crate::kept;
-use crate::player::{At, Player};
-use crate::sound::{FromSound, Sound};
+use crate::player::{At, Player, Times};
+use crate::sound::{FromSound, Of, Sound};
 use crate::sounds;
 use crate::ui::{Cursor, SoundSet, Stretch};
 
@@ -41,6 +45,7 @@ fn start(s: &mut State) -> bool {
     if !(s.sounding)(true) {
         return false;
     }
+    get_ready(s);
     s.player.start();
     if s.sound.is_none() {
         let sounding = s.player.sounding();
@@ -53,9 +58,27 @@ fn start(s: &mut State) -> bool {
         ));
     }
     if let Some(sound) = &s.sound {
-        sound.play(score, (s.opening, s.sounds_changed));
+        sound.play(score, song_of(s));
     }
     true
+}
+
+/// What the sound's thread knows the song by.
+fn song_of(s: &State) -> Of {
+    (s.opening, s.sounds_changed, s.revision)
+}
+
+/// Before the song goes on: when its bars play, if it was changed since that
+/// was last worked out, and from the caret while there is one.
+fn get_ready(s: &mut State) {
+    if s.timed != s.revision
+        && let Some(d) = &mut s.document
+    {
+        d.times = Arc::new(Times::new(&d.score));
+        s.player.changed_song(d.times.clone());
+        s.timed = s.revision;
+    }
+    editing::to_caret(s);
 }
 
 /// Has the page scroll by itself, as it does while the song plays but without
@@ -65,7 +88,10 @@ pub(super) fn scroll(state: &Shared, ui: &AppWindow) {
     let scrolls = state.borrow().player.scrolls();
     stop(state, ui);
     if !scrolls && state.borrow().document.is_some() {
-        state.borrow_mut().player.scroll();
+        let mut s = state.borrow_mut();
+        get_ready(&mut s);
+        s.player.scroll();
+        drop(s);
         going(state, ui);
     }
 }
@@ -92,14 +118,22 @@ fn show_going(s: &mut State, ui: &AppWindow) {
 /// Stops the sound or the scrolling, if there is any, with the cursor where it
 /// was.
 pub(super) fn stop(state: &Shared, ui: &AppWindow) {
-    let mut s = state.borrow_mut();
-    if s.player.plays() {
-        (s.sounding)(false);
+    let went = {
+        let mut s = state.borrow_mut();
+        if s.player.plays() {
+            (s.sounding)(false);
+        }
+        let went = s.player.goes();
+        s.player.pause();
+        s.still.sleep();
+        show_going(&mut s, ui);
+        show_cursor(&s, ui);
+        went
+    };
+    if went {
+        // Back to what was being edited.
+        editing::follow(state, ui);
     }
-    s.player.pause();
-    s.still.sleep();
-    show_going(&mut s, ui);
-    show_cursor(&s, ui);
 }
 
 /// Stops the sound, if there is any.
@@ -202,7 +236,7 @@ fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
             silent,
         } => {
             // Of a song that isn't open any more: the next Play makes another.
-            if song == (s.opening, s.sounds_changed) {
+            if song == song_of(&s) {
                 s.player.ready(control);
                 if !silent.is_empty() {
                     ui.set_message(silent.join(" ").into());
@@ -236,8 +270,8 @@ pub(super) fn tapped(state: &Shared, ui: &AppWindow, x: f32, y: f32) {
     moved(state, ui);
 }
 
-/// The beat nearest a point of the page.
-fn place_of(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<At> {
+/// The sheet at a point of the page's pixels, and where on it, in points.
+pub(super) fn on_sheet(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<(usize, f32, f32)> {
     if !s.is_made() || s.still.is_outdated() {
         return None;
     }
@@ -245,7 +279,13 @@ fn place_of(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<At> {
     let (x, y) = (x / px, y / px);
     let sheet = (s.sheets.rects.iter()).position(|r| y >= r.y && y < r.bottom())?;
     let r = s.sheets.rects[sheet];
-    let spot = s.hits.hit(sheet, x - r.x, y - r.y, 0)?;
+    Some((sheet, x - r.x, y - r.y))
+}
+
+/// The beat nearest a point of the page.
+fn place_of(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<At> {
+    let (sheet, x, y) = on_sheet(s, ui, x, y)?;
+    let spot = s.hits.hit(sheet, x, y, 0)?;
     let bar = (s.document.as_ref()?.score.tracks.get(spot.track))
         .and_then(|t| t.staves.get(spot.staff))
         .and_then(|st| st.bars.get(spot.bar))?;
@@ -267,23 +307,29 @@ pub(super) fn set(state: &Shared, ui: &AppWindow, change: impl FnOnce(&mut Playe
     moved(state, ui);
 }
 
+/// The bar who looks at the page is at: the cursor's, and the place in it, or
+/// without a cursor in sight the first of the line at the top.
+pub(super) fn in_sight(state: &Shared, ui: &AppWindow) -> (usize, Option<At>) {
+    note_place(state, ui);
+    let s = state.borrow();
+    let cursor = ui.get_cursor();
+    let top = -still::sight(&s, ui).1 / ui.get_live();
+    let seen = top..top + ui.get_view_height() / ui.get_live();
+    // While the page is made anew there is no cursor to go by.
+    let at = (s.player.at())
+        .filter(|_| !s.is_made() || (cursor.shown && seen.contains(&(cursor.top + cursor.height))));
+    (at.map_or(s.place.bar, |at| at.bar), at)
+}
+
 /// Plays the line of music the cursor is on over and over, or straight on.
 /// Without a cursor in sight it is the line at the top of the page. The
 /// loop's ends are then dragged where they should be.
 pub(super) fn switch_loop(state: &Shared, ui: &AppWindow) {
-    note_place(state, ui);
+    let (bar, _) = in_sight(state, ui);
     let mut s = state.borrow_mut();
     let line = match s.player.looped() {
         Some(_) => None,
-        None => {
-            let cursor = ui.get_cursor();
-            let top = -still::sight(&s, ui).1 / ui.get_live();
-            let seen = top..top + ui.get_view_height() / ui.get_live();
-            let bar = (s.player.at())
-                .filter(|_| cursor.shown && seen.contains(&(cursor.top + cursor.height)))
-                .map_or(s.place.bar, |at| at.bar);
-            line_of(&s, bar)
-        }
+        None => line_of(&s, bar),
     };
     s.player.set_loop(line);
     show_controls(&s, ui);
@@ -379,20 +425,29 @@ pub(super) fn arrived(state: &Shared, ui: &AppWindow, time: f64) {
 /// Moves the player on, which says whether the song ended, and the cursor and
 /// the page with it.
 fn follow(state: &Shared, ui: &AppWindow, on: impl FnOnce(&mut Player) -> bool) {
-    let turned = {
+    let (ended, turned) = {
         let mut s = state.borrow_mut();
         let played = s.player.plays();
-        if on(&mut s.player) {
+        let ended = on(&mut s.player);
+        if ended {
             if played {
                 (s.sounding)(false);
             }
             show_going(&mut s, ui);
         }
-        show_cursor(&s, ui).and_then(|at| turn(&mut s, ui, at))
+        let cursor = show_cursor(&s, ui);
+        (ended, cursor.and_then(|at| turn(&mut s, ui, at)))
     };
-    let Some((x, y)) = turned else {
-        return;
-    };
+    if let Some(to) = turned {
+        look(state, ui, to);
+    }
+    if ended {
+        editing::follow(state, ui);
+    }
+}
+
+/// Has the view go elsewhere on the page.
+pub(super) fn look(state: &Shared, ui: &AppWindow, (x, y): (f32, f32)) {
     if state.borrow().is_still() {
         state.borrow_mut().still.go((x, y));
         ask_tiles(state, ui);
@@ -403,15 +458,19 @@ fn follow(state: &Shared, ui: &AppWindow, on: impl FnOnce(&mut Player) -> bool) 
     }
 }
 
-/// Draws the cursor where the player is. Returns it as drawn.
+/// Draws the cursor where the player is, or the pencil's caret instead while
+/// nothing goes on. Returns the cursor as drawn.
 pub(super) fn show_cursor(s: &State, ui: &AppWindow) -> Option<Cursor> {
+    editing::show_caret(s, ui);
     let shown = cursor_at(s);
     ui.set_cursor(shown.clone().unwrap_or_default());
     shown
 }
 
 fn cursor_at(s: &State) -> Option<Cursor> {
-    let at = (s.player.at()).filter(|_| s.is_made() && !s.still.is_outdated())?;
+    let at = (s.player.at())
+        .filter(|_| s.is_made() && !s.still.is_outdated())
+        .filter(|_| s.player.goes() || !s.editor.is_on())?;
     let score = &s.document.as_ref()?.score;
     // Without a timeline the cursor is on a beat, where no length is needed.
     let length = s.player.bar_length(at.bar).unwrap_or(at.offset);
@@ -449,6 +508,16 @@ fn next_line(s: &State, bar: usize) -> Option<f32> {
     Some((sheet.y + next.staves.last()?.bottom) * s.px(s.size.0))
 }
 
+/// The view's place for a point of the canvas to be at its top left, or as near
+/// as the canvas reaches.
+pub(super) fn on_canvas(s: &State, ui: &AppWindow, (x, y): (f32, f32)) -> (f32, f32) {
+    let most = |canvas: f32, view: f32| (canvas * ui.get_live() - view).max(0.0);
+    (
+        -x.min(most(ui.get_canvas_width(), s.size.0)),
+        -y.min(most(ui.get_canvas_height(), ui.get_view_height())),
+    )
+}
+
 /// Where the view goes to keep the cursor in sight, if it has to. The next
 /// line of music is kept in sight too where the screen has room for both: who
 /// plays reads ahead. The user may look elsewhere meanwhile: the page then
@@ -480,13 +549,7 @@ fn turn(s: &mut State, ui: &AppWindow, cursor: Cursor) -> Option<(f32, f32)> {
         cursor.top * live,
         bottom * live,
     )
-    .map(|(x, y)| {
-        let most = |canvas: f32, view: f32| (canvas * live - view).max(0.0);
-        (
-            -x.min(most(ui.get_canvas_width(), s.size.0)),
-            -y.min(most(ui.get_canvas_height(), ui.get_view_height())),
-        )
-    })
+    .map(|to| on_canvas(s, ui, to))
     .filter(|to| *to != view);
     s.turned = Some((to.unwrap_or(view), cursor.top));
     to

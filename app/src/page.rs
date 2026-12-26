@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, channel};
 
 use oxiguitar_display::smufl::Metadata;
-use oxiguitar_display::{DisplayList, FontSet, Item, Paint, Rgba, Theme};
+use oxiguitar_display::{DisplayList, FontSet, Item, Paint, Rect, Rgba, Theme};
 use oxiguitar_layout::{Hits, Layout, Options, Paper, default_notation, engrave};
 use oxiguitar_model::Score;
 use oxiguitar_render::Raster;
@@ -142,14 +142,58 @@ pub(crate) enum Ask {
 
 /// What the thread answers.
 pub(crate) enum Tell {
-    /// Engraving `id` is done.
-    Engraved { id: u64, sheets: Sheets, hits: Hits },
+    /// Engraving `id` is done, and is as the one before it but for what lies
+    /// in `changed`, on the canvas in points.
+    Engraved {
+        id: u64,
+        sheets: Sheets,
+        hits: Hits,
+        changed: Vec<Rect>,
+    },
     /// One tile of it.
     Tile {
         drawing: u64,
         at: (u32, u32),
         pixels: SharedPixelBuffer<Rgba8Pixel>,
     },
+}
+
+/// Where two engravings differ. A change of a note leaves the lines of music
+/// before it as they were, and mostly those after it, and what is drawn is
+/// listed line after line.
+fn differences(old: &Sheets, new: &Sheets) -> Vec<Rect> {
+    let mut all = Vec::new();
+    for i in 0..old.rects.len().max(new.rects.len()) {
+        let (Some(a), Some(b)) = (old.rects.get(i), new.rects.get(i)) else {
+            all.extend(old.rects.get(i).or(new.rects.get(i)));
+            continue;
+        };
+        if (a.x, a.y, a.width) != (b.x, b.y, b.width) {
+            all.extend([*a, *b]);
+            continue;
+        }
+        if a.height != b.height {
+            let y = a.bottom().min(b.bottom());
+            all.push(Rect::new(b.x, y, b.width, a.bottom().max(b.bottom()) - y));
+        }
+        let (one, two) = (&old.lists[i].items, &new.lists[i].items);
+        let before = one.iter().zip(two).take_while(|(a, b)| a == b).count();
+        let (one, two) = (&one[before..], &two[before..]);
+        let after = (one.iter().rev().zip(two.iter().rev()))
+            .take_while(|(a, b)| a == b)
+            .count();
+        let bounds = (one[..one.len() - after].iter())
+            .chain(&two[..two.len() - after])
+            .map(Item::bounds)
+            .reduce(|a, b| {
+                let (x, y) = (a.x.min(b.x), a.y.min(b.y));
+                let (right, bottom) = (a.right().max(b.right()), a.bottom().max(b.bottom()));
+                Rect::new(x, y, right - x, bottom - y)
+            });
+        // On the canvas, and not empty where a line is thin.
+        all.extend(bounds.map(|r| Rect::new(b.x + r.x, b.y + r.y, r.width, r.height).inflate(1.0)));
+    }
+    all
 }
 
 /// Starts the thread, which ends when the sender is dropped. `tell` is called
@@ -203,13 +247,14 @@ fn run(from: &Receiver<Ask>, tell: &dyn Fn(Tell)) {
                 shape,
             } => {
                 let made = engrave(&score, &fonts, &meta, &options(&score, tracks, shape));
-                sheets = Sheets::stack(made.pages);
+                let old = std::mem::replace(&mut sheets, Sheets::stack(made.pages));
                 uncoloured = None;
                 current = id;
                 tell(Tell::Engraved {
                     id,
                     sheets: sheets.clone(),
                     hits: made.hits,
+                    changed: differences(&old, &sheets),
                 });
             }
             Ask::Tiles {
@@ -320,6 +365,57 @@ mod tests {
                 Rgba8Pixel::new(colour.r, colour.g, colour.b, 255)
             );
         }
+    }
+
+    #[test]
+    fn a_changed_note_leaves_the_rest_of_the_page_as_it_was() {
+        let (to, told) = channel();
+        let page = start(move |t| {
+            let _ = to.send(t);
+        });
+        let mut score = (*crate::testing::song("song.gp").score).clone();
+        let mut engraved = |id, change: &dyn Fn(&mut Score)| {
+            change(&mut score);
+            let ask = Ask::Engrave {
+                id,
+                score: Arc::new(score.clone()),
+                tracks: vec![0],
+                shape: Shape::Vertical(400.0),
+            };
+            page.send(ask).unwrap();
+            let Ok(Tell::Engraved {
+                hits,
+                changed,
+                sheets,
+                ..
+            }) = told.recv()
+            else {
+                panic!("no engraving");
+            };
+            (hits, changed, sheets.size().1)
+        };
+        engraved(1, &|_| {});
+        assert!(engraved(2, &|_| {}).1.is_empty(), "nothing changed");
+        let (hits, changed, _) = engraved(3, &|s| {
+            let beat = &mut s.tracks[0].staves[0].bars[20].voices[0].beats[1];
+            beat.notes[0] = oxiguitar_model::Note::fretted(1, 5);
+        });
+        let line = (hits.systems.iter())
+            .find(|l| crate::place::bars(l).any(|b| b == 20))
+            .unwrap();
+        assert_eq!(changed.len(), 1);
+        assert!(changed[0].y > line.top - 20.0 && changed[0].bottom() < line.bottom + 20.0);
+        // A song that gets longer: its end, and nothing above it.
+        let before = hits.systems.last().unwrap().top;
+        let (_, changed, _) = engraved(4, &|s| {
+            for _ in 0..12 {
+                s.master_bars.push(s.master_bars[0].clone());
+                for staff in s.tracks.iter_mut().flat_map(|t| &mut t.staves) {
+                    staff.bars.push(staff.bars[0].clone());
+                }
+            }
+        });
+        assert!(!changed.is_empty() && changed.iter().all(|r| r.y > before - 40.0));
     }
 
     #[test]

@@ -42,6 +42,17 @@ export struct Stretch {
     height: length,
 }
 
+// Where the pencil is, in the same pixels: a beat, and in it a string.
+export struct Caret {
+    shown: bool,
+    x: length,
+    width: length,
+    top: length,
+    height: length,
+    string-top: length,
+    string-height: length,
+}
+
 // What is open over the page.
 export enum Panel { none, files, tracks, sounds }
 
@@ -110,6 +121,14 @@ export component AppWindow inherits Window {
     in property <int> speed: 100;
     in property <[SoundSet]> sounds;
 
+    // The pencil is on: a tap puts the caret, and buttons change the song.
+    in property <bool> editing;
+    in property <Caret> caret;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    // Nothing is changed while it plays or scrolls.
+    property <bool> edits: root.editing && !root.playing && !root.scrolling;
+
     // Whether the bar is there; without it the page has the whole screen.
     in-out property <bool> bar: true;
     in-out property <Panel> panel: Panel.none;
@@ -143,6 +162,9 @@ export component AppWindow inherits Window {
     callback switch-count-in();
     callback switch-metronome();
     callback change-speed(int);
+    callback switch-editing();
+    callback undo();
+    callback redo();
     // A point of the page was tapped, in the pixels of `cursor` and `live`.
     callback tapped(length, length);
     // The screen can show another frame while it plays or scrolls.
@@ -172,13 +194,17 @@ export component AppWindow inherits Window {
     // How many buttons the bar has room for. Those for the screen and for
     // practice are in it when they fit, practice first, which is used while
     // playing; else one button each opens them in a second bar.
-    property <int> room: floor((root.wide ? area.height : area.width) / Look.touch);
-    property <bool> practice-in: root.room >= 13;
-    property <bool> screen-in: root.room >= 16;
-    property <int> screen-at: 3;
+    // They may overlap by a hair: 14 fit a tablet of 800 pixels.
+    property <int> room: 1 + floor(((root.wide ? area.height : area.width) - Look.touch) / (Look.touch - 4px));
+    property <bool> practice-in: root.room >= 14;
+    property <bool> screen-in: root.room >= 17;
+    property <int> screen-at: 4;
     property <int> practice-at: root.screen-at + (root.screen-in ? 4 : 1);
     property <int> count: root.practice-at + (root.practice-in ? 7 : 1) + 2;
-    property <bool> second: (root.beside == Row.screen && !root.screen-in) || (root.beside == Row.practice && !root.practice-in);
+    // The pencil's own buttons take the places of those for the screen and for
+    // practice, so that all the others stay where they are.
+    property <int> pencil-at: 3;
+    property <bool> second: !root.editing && ((root.beside == Row.screen && !root.screen-in) || (root.beside == Row.practice && !root.practice-in));
     property <length> bars: root.has-document && root.bar ? (root.second ? 2 : 1) * Look.touch : 0px;
     property <length> bar-width: root.wide ? root.bars : 0px;
     property <length> bar-height: root.wide ? 0px : root.bars;
@@ -308,6 +334,27 @@ export component AppWindow inherits Window {
                             height: root.cursor.height * root.live;
                             background: Look.cursor;
                         }
+                        // The caret: the beat lightly, and in it the string
+                        // that is written on.
+                        if root.caret.shown: Rectangle {
+                            x: page.left + root.caret.x * root.live;
+                            y: root.caret.top * root.live;
+                            width: root.caret.width * root.live;
+                            height: root.caret.height * root.live;
+                            border-radius: 2px;
+                            background: Look.still ? transparent : Look.cursor.with-alpha(0.12);
+                            border-width: Look.still ? 1px : 0px;
+                            border-color: Look.cursor;
+                        }
+                        if root.caret.shown: Rectangle {
+                            x: page.left + root.caret.x * root.live - 2px;
+                            y: root.caret.string-top * root.live - 2px;
+                            width: root.caret.width * root.live + 4px;
+                            height: root.caret.string-height * root.live + 4px;
+                            border-radius: 3px;
+                            border-width: 2px;
+                            border-color: Look.cursor;
+                        }
                         // At the screen's edge, beside the whole line of music.
                         if root.cursor.shown && root.by-line: Rectangle {
                             x: -page.content-x;
@@ -412,7 +459,31 @@ export component AppWindow inherits Window {
                 on: root.panel == Panel.tracks;
                 clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
             }
-            if !root.screen-in: IconButton {
+            IconButton {
+                x: bar.start-x + root.pencil-at * bar.step-x;
+                y: bar.start-y + root.pencil-at * bar.step-y;
+                icon: Icons.pencil;
+                label: "Edit";
+                on: root.editing;
+                clicked => { root.switch-editing(); }
+            }
+            if root.editing: IconButton {
+                x: bar.start-x + (root.pencil-at + 1) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 1) * bar.step-y;
+                icon: Icons.undo;
+                label: "Undo";
+                enabled: root.edits && root.can-undo;
+                clicked => { root.undo(); }
+            }
+            if root.editing: IconButton {
+                x: bar.start-x + (root.pencil-at + 2) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 2) * bar.step-y;
+                icon: Icons.redo;
+                label: "Redo";
+                enabled: root.edits && root.can-redo;
+                clicked => { root.redo(); }
+            }
+            if !root.editing && !root.screen-in: IconButton {
                 x: bar.start-x + root.screen-at * bar.step-x;
                 y: bar.start-y + root.screen-at * bar.step-y;
                 icon: Icons.screen;
@@ -420,7 +491,7 @@ export component AppWindow inherits Window {
                 on: root.beside == Row.screen;
                 clicked => { root.beside = root.beside == Row.screen ? Row.none : Row.screen; }
             }
-            if !root.practice-in: IconButton {
+            if !root.editing && !root.practice-in: IconButton {
                 x: bar.start-x + root.practice-at * bar.step-x;
                 y: bar.start-y + root.practice-at * bar.step-y;
                 icon: Icons.practice;
@@ -455,7 +526,7 @@ export component AppWindow inherits Window {
             height: root.wide ? parent.height : Look.touch;
         }
 
-        if root.has-document && root.bar && (root.screen-in || root.beside == Row.screen): screen := Group {
+        if root.has-document && root.bar && !root.editing && (root.screen-in || root.beside == Row.screen): screen := Group {
             wide: root.wide;
             count: 4;
             edge: root.wide ? parent.height : parent.width;
@@ -497,7 +568,7 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.has-document && root.bar && (root.practice-in || root.beside == Row.practice): practice := Group {
+        if root.has-document && root.bar && !root.editing && (root.practice-in || root.beside == Row.practice): practice := Group {
             wide: root.wide;
             count: 7;
             edge: root.wide ? parent.height : parent.width;

@@ -56,9 +56,9 @@ pub struct Prepared {
 /// Gets a song's instruments ready. The error is a sentence for the user.
 pub(crate) type Prepare = Box<dyn FnMut(&Score) -> Result<Prepared, String> + Send>;
 
-/// What instruments are ready for: the opened file, by number, and which
-/// choice of sounds.
-pub(crate) type Of = (u64, u64);
+/// What instruments are ready for: the opened file, by number, which choice of
+/// sounds, and how many times the song was changed.
+pub(crate) type Of = (u64, u64, u64);
 
 enum ToSound {
     /// Get the song ready, if it isn't, and open the output.
@@ -349,9 +349,9 @@ mod tests {
         let speaker = Speaker::default();
         let (sound, _, told) = started(&speaker);
         let score = song("song.gp").score;
-        sound.play(score.clone(), (1, 0));
+        sound.play(score.clone(), (1, 0, 0));
         let FromSound::Ready {
-            song: (1, 0),
+            song: (1, 0, 0),
             mut control,
             ..
         } = next(&told)
@@ -365,23 +365,35 @@ mod tests {
         // Closed and opened again: the same engine goes on.
         sound.close();
         speaker.until_open(false);
-        sound.play(score.clone(), (1, 0));
+        sound.play(score.clone(), (1, 0, 0));
         assert!(matches!(next(&told), FromSound::Open));
         assert!(speaker.play(0.6) > 0.0, "and still does");
         // Another song needs its own instruments.
-        sound.play(score.clone(), (2, 0));
-        assert!(matches!(next(&told), FromSound::Ready { song: (2, 0), .. }));
+        sound.play(score.clone(), (2, 0, 0));
+        assert!(matches!(
+            next(&told),
+            FromSound::Ready {
+                song: (2, 0, 0),
+                ..
+            }
+        ));
         assert!(matches!(next(&told), FromSound::Open));
         // And so does another choice of sounds.
-        sound.play(score, (2, 1));
-        assert!(matches!(next(&told), FromSound::Ready { song: (2, 1), .. }));
+        sound.play(score, (2, 1, 0));
+        assert!(matches!(
+            next(&told),
+            FromSound::Ready {
+                song: (2, 1, 0),
+                ..
+            }
+        ));
     }
 
     #[test]
     fn the_output_closes_once_the_last_notes_have_rung_out() {
         let speaker = Speaker::default();
         let (sound, sounding, told) = started(&speaker);
-        sound.play(song("song.gp").score, (1, 0));
+        sound.play(song("song.gp").score, (1, 0, 0));
         assert!(matches!(next(&told), FromSound::Ready { .. }));
         assert!(matches!(next(&told), FromSound::Open));
         speaker.play(3.0);
@@ -402,7 +414,7 @@ mod tests {
     fn the_sound_goes_on_through_another_output() {
         let speaker = Speaker::default();
         let (sound, _, told) = started(&speaker);
-        sound.play(song("song.gp").score, (1, 0));
+        sound.play(song("song.gp").score, (1, 0, 0));
         let FromSound::Ready { mut control, .. } = next(&told) else {
             panic!("not ready");
         };

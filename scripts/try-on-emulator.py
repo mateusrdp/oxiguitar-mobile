@@ -29,9 +29,10 @@ ROOT = Path(__file__).resolve().parent.parent
 APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
-# The buttons of the bar and of the two rows it opens, in order, and their
-# colour and height (app/ui).
-BUTTONS = ["hide", "files", "tracks", "screen", "practice", "scroll", "play"]
+# The buttons of the bar, those the pencil puts in it, and the two rows it
+# opens, in order, and their colour and height (app/ui).
+BUTTONS = ["hide", "files", "tracks", "edit", "screen", "practice", "scroll", "play"]
+EDITING = ["hide", "files", "tracks", "edit", "undo", "redo", "scroll", "play"]
 SCREEN = ["pages", "dark", "awake", "eink"]
 PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
@@ -129,7 +130,7 @@ def tap(x, y, wait=2):
 def push(button):
     """Press a button of the bar of an upright phone, or of the one above it."""
     global bottom
-    buttons = next(b for b in (BUTTONS, SCREEN, PRACTICE) if button in b)
+    buttons = next(b for b in (BUTTONS, EDITING, SCREEN, PRACTICE) if button in b)
     screen = shot("now")
     at = bar(screen)
     if at:
@@ -140,7 +141,7 @@ def push(button):
     half = LINE / 2 * density()
     step = (screen.width - 2 * half) / (len(buttons) - 1)
     # A sheet over the bar has its colour: the buttons are the last line.
-    line = 1 if buttons is BUTTONS else 3
+    line = 3 if buttons in (SCREEN, PRACTICE) else 1
     tap(half + buttons.index(button) * step, bottom - line * half)
 
 
@@ -272,6 +273,26 @@ def buttons():
     expect("puts the buttons away", page_part(hidden) > page_part(third))
     tap(LINE / 2 * density(), sum(bar(third)) / 2)
     expect("brings the buttons back", changed(third, shot("now")) < 0.01)
+
+
+def editing():
+    """The pencil, on the song that is open."""
+    # The first track, a guitar.
+    push("tracks")
+    lines = shot("now")
+    tap(lines.width / 2, bar(lines)[0] + (8 + 0.5 * LINE) * density())
+    read = shot("now")
+    push("edit")
+    caret = cursor(shot("5-edit"))
+    expect("the pencil shows a caret", caret)
+    tap(read.width / 2, read.height / 2)
+    moved = cursor(shot("5-edit-moved"))
+    expect("a tap moves the caret", caret and moved and moved[1] > caret[1])
+    push("edit")
+    # The page may have moved, for the caret's line to be whole.
+    read = shot("now")
+    tap(read.width / 2, read.height / 4)
+    expect("without the pencil a tap only moves the player", changed(read, shot("now")) < 0.01)
 
 
 LOCK = r"SCREEN_BRIGHT_WAKE_LOCK\s+'WindowManager"
@@ -595,7 +616,7 @@ def tablets():
             expect("the buttons are in the corner", corner)
             if corner:
                 # As many as have room there, 60 wide.
-                buttons = 16 if page.width // 120 >= 16 else 13
+                buttons = 17 if (page.width - 120) // 112 >= 16 else 14
                 step = min((page.width - 120) / (buttons - 1), 180)
                 scroll = (page.width - 60 - step, corner[0][1] - 60)
                 tap(*scroll, 3)
@@ -699,6 +720,7 @@ def main():
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
+    editing()
     scrolling()
     eink()
     screen()
