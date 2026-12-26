@@ -16,16 +16,19 @@ sys.argv=["x",apk,"out"]
 spec=importlib.util.spec_from_file_location("t","scripts/try-on-emulator.py"); t=importlib.util.module_from_spec(spec); spec.loader.exec_module(t)
 t.adb("root"); t.adb("wait-for-device"); t.adb("push","fixtures/long-song.gp","/sdcard/Download/long-song.gp"); t.start(); time.sleep(5)
 print("opened", t.hand_over("long-song.gp")); time.sleep(3); print("bar at first", bar(shot()))
-bad=late=0
-for n in range(times):
-    for w,h,r in ((1600,2560,1),(2048,2732,0)):
-        sh("wm density 320"); sh(f"wm size {w}x{h}"); sh(f"settings put system user_rotation {r}"); time.sleep(4)
-        i=shot()
-        if bar(i) < 20:
-            d=sh("dumpsys SurfaceFlinger"); time.sleep(6); again=shot(); healed=bar(again)>=20
-            bad+=1; late+=healed
-            i.save(f"out/{name}-{n}-{r}.png"); again.save(f"out/{name}-{n}-{r}-later.png")
-            open(f"out/{name}-{n}-{r}.txt","w").write(d)
-            print(name,n,r,"no bar; 6 s later:", "there" if healed else "still none", flush=True)
-            for m in re.findall(r"[^\n]*(?:%s)[^\n]*\n(?:[^\n]*\n){0,12}"%re.escape(APP),d)[:4]: print("   ",m[:900])
-print(f"RESULT {name}: {bad} of {2*times} turns without the bar, {late} of them came later")
+MODES={"turned only":[("",0),("",1)],"size, then turned":[("1600x2560",1),("2048x2732",0)],"turned, then size":[("1600x2560",1),("2048x2732",0)]}
+sh("wm density 320")
+for mode,steps in MODES.items():
+    sh("wm size 2048x2732"); time.sleep(4); bad=0
+    for n in range(times):
+        for size,r in steps:
+            if mode=="turned, then size":
+                sh(f"settings put system user_rotation {r}"); time.sleep(3); sh(f"wm size {size}")
+            else:
+                if size: sh(f"wm size {size}"); time.sleep(3)
+                sh(f"settings put system user_rotation {r}")
+            time.sleep(4); i=shot()
+            if bar(i)<20:
+                bad+=1; k=f"{mode.replace(', ','-').replace(' ','-')}-{n}-{r}"; i.save(f"out/{k}.png"); d=sh("dumpsys SurfaceFlinger"); open(f"out/{k}.txt","w").write(d)
+                print("no bar", mode, n, r, [m for m in re.findall(r"z=    21000.*?(crop=\([^)]*\))",d)], flush=True)
+    print(f"RESULT {mode}: {bad} of {len(steps)*times}", flush=True)

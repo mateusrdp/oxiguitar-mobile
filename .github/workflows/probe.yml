@@ -2,12 +2,8 @@ name: Probe
 on: pull_request
 permissions: { contents: read, actions: read }
 jobs:
-  build:
-    uses: ./.github/workflows/apk.yml
-    with: { abi: x86_64 }
   turns:
     name: Turns ${{ matrix.version }} (${{ matrix.n }})
-    needs: build
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
@@ -18,19 +14,15 @@ jobs:
           - { n: 3, version: 8, image: "android-26;google_apis" }
           - { n: 4, version: 8, image: "android-26;google_apis" }
           - { n: 5, version: 16, image: "android-36;google_apis_ps16k" }
-          - { n: 6, version: 16, image: "android-36;google_apis_ps16k" }
     steps:
       - uses: actions/checkout@v7
-      - uses: actions/download-artifact@v8
-        with: { name: oxiguitar-debug-x86_64, path: new }
       - uses: actions/download-artifact@v8
         with: { name: oxiguitar-debug-x86_64, path: old, run-id: 51919870920, github-token: "${{ github.token }}" }
       - uses: ./.github/actions/emulator
         with: { image: "${{ matrix.image }}" }
       - run: |
           mkdir -p out
-          /usr/bin/python3 scripts/probe-turns.py old old/*.apk 45
-          /usr/bin/python3 scripts/probe-turns.py new new/*.apk 45
+          /usr/bin/python3 scripts/probe-turns.py old old/*.apk 50
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: "probe-${{ matrix.n }}", path: out }
