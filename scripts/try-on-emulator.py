@@ -277,6 +277,10 @@ def buttons():
 
 def editing():
     """The pencil, on the song that is open."""
+    # The first track, a guitar.
+    push("tracks")
+    lines = shot("now")
+    tap(lines.width / 2, bar(lines)[0] + (8 + 0.5 * LINE) * density())
     read = shot("now")
     push("edit")
     caret = cursor(shot("5-edit"))
@@ -301,6 +305,8 @@ def editing():
     expect("the strip can be put away", bar(shot("now"))[0] > bar(undone)[0] + LINE)
     push("tools")
     push("edit")
+    # The page may have moved, for the caret's line to be whole.
+    read = shot("now")
     tap(read.width / 2, read.height / 4)
     expect("without the pencil a tap only moves the player", changed(read, shot("now")) < 0.01)
 
