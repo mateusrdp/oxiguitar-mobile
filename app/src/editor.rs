@@ -6,7 +6,9 @@
 
 use oxiguitar_edit::{Caret, Command, History, VOICES, onsets};
 use oxiguitar_layout::Hits;
-use oxiguitar_model::{Bar, Beat, MasterBar, NotePlace, Pitch, Score, Staff, Track, Voice, drums};
+use oxiguitar_model::{
+    Bar, Beat, BeatKind, MasterBar, NotePlace, Pitch, Score, Staff, Track, Tuplet, Voice, drums,
+};
 
 use crate::player::At;
 
@@ -78,6 +80,36 @@ impl Editor {
             }
         };
         self.apply(score, command)
+    }
+
+    /// Goes to the next beat, or from the last one on to a new bar. Whether
+    /// that changed the song. There is no bar after an empty one: a press too
+    /// many would leave them behind.
+    pub(crate) fn next(&mut self, score: &mut Score) -> bool {
+        let Some(caret) = self.caret else {
+            return false;
+        };
+        let next = caret.next_beat(score);
+        self.caret = Some(next);
+        let empty = caret.voice_in(score).is_none_or(|v| v.beats.is_empty());
+        next == caret && !empty && self.apply(score, Command::AppendBar)
+    }
+
+    /// Ties the caret's note to the one before it on its string, or where
+    /// there is no note yet everything that sounded before; or unties it.
+    pub(crate) fn tie(&mut self, score: &mut Score) -> bool {
+        let none = (self.caret)
+            .and_then(|c| beat_at(score, c))
+            .is_none_or(|b| b.notes.is_empty());
+        self.apply(score, if none { Command::TieBeat } else { Command::Tie })
+    }
+
+    /// Deletes what [`deletes`] says.
+    pub(crate) fn delete(&mut self, score: &mut Score) -> bool {
+        match self.caret.and_then(|c| deletes(score, c)) {
+            Some(command) => self.apply(score, command),
+            None => false,
+        }
     }
 
     /// Makes a change at the caret. Whether there was anything to change.
@@ -153,6 +185,43 @@ pub(crate) fn key_here(score: &Score, caret: Caret) -> Option<u8> {
             (is_drums(score, caret) && drums::element(key).line == caret.string).then_some(key.0)
         }
     })
+}
+
+/// What deleting takes away at the caret: the note on its string, which leaves
+/// a rest when it was the last, or a rest with its time.
+pub(crate) fn deletes(score: &Score, caret: Caret) -> Option<Command> {
+    let beat = beat_at(score, caret)?;
+    if beat.notes.is_empty() {
+        return Some(Command::DeleteBeats);
+    }
+    if is_drums(score, caret) {
+        return key_here(score, caret).map(Command::DeleteDrum);
+    }
+    let has_strings = !keys(score, caret).is_empty();
+    (!has_strings || key_here(score, caret).is_some()).then_some(Command::DeleteNote)
+}
+
+/// What the caret's note and beat are, for the buttons that switch it.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Marks {
+    pub(crate) rest: bool,
+    pub(crate) tie: bool,
+    pub(crate) dot: bool,
+    pub(crate) triplet: bool,
+}
+
+pub(crate) fn marks(score: &Score, caret: Caret) -> Marks {
+    let Some(beat) = beat_at(score, caret) else {
+        return Marks::default();
+    };
+    // On a staff without strings the caret is on all its notes.
+    let note = (beat.notes.iter()).find(|n| n.string().is_none_or(|s| s == caret.string));
+    Marks {
+        rest: beat.kind == BeatKind::Rest,
+        tie: note.is_some_and(|n| n.tie),
+        dot: beat.duration.dots == 1,
+        triplet: beat.duration.tuplets == [Tuplet::TRIPLET],
+    }
 }
 
 /// The caret's beat alone, in a score of one bar with the song's instruments,

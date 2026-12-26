@@ -289,7 +289,7 @@ def editing():
     moved = cursor(shot("5-edit-moved"))
     expect("a tap moves the caret", caret and moved and moved[1] > caret[1])
     before = shot("now")
-    # The fourth of the strip, which is above the bar.
+    # The third of the strip, which is above the bar and starts with Delete.
     fret = ((3.5 * LINE) * density(), bottom - 1.5 * LINE * density())
     tap(*fret, wait=1)
     expect("the note that is written is heard", has_output())
@@ -301,6 +301,16 @@ def editing():
     push("undo")
     undone = shot("5-edit-undone")
     expect("undo takes it back", not ImageChops.difference(before.crop(page), undone.crop(page)).getbbox())
+    # The last of the strip opens the other tools.
+    more = (read.width - LINE / 2 * density(), bottom - 1.5 * LINE * density())
+    tap(*more)
+    opened = shot("5-edit-tools")
+    expect("a phone opens the other tools", bar(opened)[0] < bar(undone)[0] - LINE)
+    # A rest is the fifth of them.
+    tap(4.5 * (LINE - 4) * density(), bottom - 2.5 * LINE * density())
+    expect("a tool changes the beat", changed(opened, shot("5-edit-rest")) > 0)
+    push("undo")
+    tap(*more)
     push("tools")
     expect("the strip can be put away", bar(shot("now"))[0] > bar(undone)[0] + LINE)
     push("tools")

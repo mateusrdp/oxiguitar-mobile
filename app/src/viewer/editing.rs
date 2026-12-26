@@ -6,14 +6,15 @@
 
 use std::sync::Arc;
 
-use oxiguitar_model::Score;
+use oxiguitar_edit::Command;
+use oxiguitar_model::{Score, Tuplet};
 use slint::{Model, ModelRc, VecModel};
 
 use super::{AppWindow, Shared, State, lay_out, playing, still};
-use crate::cursor;
+use crate::cursor::MARGIN;
 use crate::editor::{self, Editor};
 use crate::player::At;
-use crate::ui::Caret;
+use crate::ui::{Caret, Marks, Tool};
 
 /// Takes the pencil up, where the player is if that is in sight, else at the
 /// top of the view; or puts it down.
@@ -66,6 +67,8 @@ pub(super) fn tapped(state: &Shared, ui: &AppWindow, x: f32, y: f32) {
         show(&s, ui);
         playing::show_cursor(&s, ui);
     }
+    drop(s);
+    follow(state, ui);
 }
 
 /// Changes the song. `change` says whether it did. Nothing is changed while
@@ -124,6 +127,46 @@ pub(super) fn write(state: &Shared, ui: &AppWindow, key: u8) {
     }
 }
 
+/// A tool was pressed.
+pub(super) fn use_tool(state: &Shared, ui: &AppWindow, tool: Tool) {
+    let command = |command| change(state, ui, |editor, score| editor.apply(score, command));
+    match tool {
+        Tool::Left => go(state, ui, |score, caret| caret.prev_beat(score)),
+        Tool::Up => go(state, ui, |_, caret| caret.string_up()),
+        Tool::Down => go(state, ui, |score, caret| caret.string_down(score)),
+        Tool::Right => change(state, ui, Editor::next),
+        Tool::Rest => command(Command::Rest),
+        Tool::Tie => change(state, ui, Editor::tie),
+        Tool::Longer => command(Command::Longer),
+        Tool::Shorter => command(Command::Shorter),
+        Tool::Dot => command(Command::Dot),
+        Tool::Triplet => command(Command::Tuplet(Tuplet::TRIPLET)),
+        Tool::Delete => change(state, ui, Editor::delete),
+    }
+}
+
+/// Moves the caret.
+fn go(
+    state: &Shared,
+    ui: &AppWindow,
+    to: impl FnOnce(&Score, oxiguitar_edit::Caret) -> oxiguitar_edit::Caret,
+) {
+    {
+        let mut s = state.borrow_mut();
+        let (Some(caret), Some(d)) = (s.editor.caret(), &s.document) else {
+            return;
+        };
+        let to = to(&d.score, caret);
+        if s.player.goes() {
+            return;
+        }
+        s.editor.go_to(to);
+        show(&s, ui);
+        playing::show_cursor(&s, ui);
+    }
+    follow(state, ui);
+}
+
 /// Shows what the pencil can do.
 pub(super) fn show(s: &State, ui: &AppWindow) {
     ui.set_editing(s.editor.is_on());
@@ -137,6 +180,17 @@ pub(super) fn show(s: &State, ui: &AppWindow) {
         ui.set_keys(ModelRc::new(VecModel::from(keys)));
     }
     ui.set_key_here(here.map_or(-1, i32::from));
+    let at = s.editor.caret().zip(score);
+    let marks = at.map_or(editor::Marks::default(), |(c, score)| {
+        editor::marks(score, c)
+    });
+    ui.set_marks(Marks {
+        rest: marks.rest,
+        tie: marks.tie,
+        dot: marks.dot,
+        triplet: marks.triplet,
+    });
+    ui.set_can_delete(at.is_some_and(|(c, score)| editor::deletes(score, c).is_some()));
     ui.set_can_undo(s.editor.can_undo());
     ui.set_can_redo(s.editor.can_redo());
 }
@@ -178,15 +232,16 @@ pub(super) fn follow(state: &Shared, ui: &AppWindow) {
         let s = state.borrow();
         let live = ui.get_live();
         let (x, y) = still::sight(&s, ui);
-        let view = (-x, -y, s.size.0, ui.get_view_height());
-        cursor::follow(
-            view,
-            (caret.x + caret.width / 2.0) * live,
-            caret.top * live,
-            (caret.top + caret.height) * live,
-        )
-        .map(|to| playing::on_canvas(&s, ui, to))
-        .filter(|to| *to != (x, y))
+        // No further than it has to: who writes looks at what is around.
+        let along = |view: f32, seen: f32, from: f32, long: f32| {
+            let (from, to) = (from * live - MARGIN, (from + long) * live + MARGIN);
+            view.min(from).max(to - seen).max(0.0)
+        };
+        let to = (
+            along(-x, s.size.0, caret.x, caret.width),
+            along(-y, ui.get_view_height(), caret.top, caret.height),
+        );
+        Some(playing::on_canvas(&s, ui, to)).filter(|to| *to != (x, y))
     };
     if let Some(to) = to {
         playing::look(state, ui, to);
@@ -200,7 +255,6 @@ mod tests {
     use crate::testing::{App, on_window_thread};
     use crate::viewer::here;
     use crate::viewer::tests::{is_drawn, on_eink, picture};
-    use oxiguitar_edit::Command;
     use slint::ComponentHandle;
 
     /// The song's score, as it now is.
@@ -529,7 +583,12 @@ mod tests {
                 let before = page(&app.ui);
                 app.press("Edit");
                 let touch = if width.min(height) >= 600 { 60.0 } else { 52.0 };
-                app.until("the strip is there", move |ui| page(ui) == before - touch);
+                // A tablet has the other tools beside it.
+                let tablet = width.min(height) >= 600;
+                let rows = if tablet { 2.0 } else { 1.0 };
+                app.until("the strip is there", move |ui| {
+                    page(ui) == before - rows * touch
+                });
                 // Where the open string is, or would be: only those in sight
                 // are found.
                 let start = || {
@@ -545,21 +604,21 @@ mod tests {
                         (place.x - before, place.y)
                     }
                 };
-                // Next to the bar, with the open string at its start.
+                // Next to the bar, with the open string first, after Delete.
                 let (x, y) = start();
                 let (w, h) = (width as f32, height as f32);
                 assert_eq!(
                     (x, y),
                     if wide {
-                        (w - 2.0 * touch, 0.0)
+                        (w - 2.0 * touch, touch)
                     } else {
-                        (0.0, h - 2.0 * touch)
+                        (touch, h - 2.0 * touch)
                     }
                 );
                 // A finger along it brings the higher ones, and writes none.
                 let (x, y) = (x + 20.0, y + 20.0);
                 let along = |by: f32| if wide { (x, y + by) } else { (x + by, y) };
-                let far = 300.0;
+                let far = 230.0;
                 let (from, to) = (along(far), along(20.0));
                 app.touch(0, from.0, from.1, Started);
                 for step in 1..=10 {
@@ -574,9 +633,10 @@ mod tests {
                 app.touch(0, to.0, to.1, Ended);
                 app.wait(600);
                 let moved = if wide { start().1 } else { start().0 };
-                let all = 25.0 * touch - if wide { h } else { w };
+                let beside = if tablet { 0.0 } else { touch };
+                let all = 25.0 * touch - if wide { h } else { w } + beside;
                 assert!(
-                    moved < -100.0 && moved >= -all - 0.5,
+                    moved < touch - 100.0 && moved >= -all - 0.5,
                     "{moved} of {all} at {width}"
                 );
                 assert!(!app.ui.get_can_undo());
@@ -585,9 +645,271 @@ mod tests {
                 app.until("the strip is gone", move |ui| page(ui) == before);
                 assert!(app.ui.get_editing());
                 app.press("Tools");
-                app.until("the strip is back", move |ui| page(ui) == before - touch);
+                app.until("the strip is back", move |ui| {
+                    page(ui) == before - rows * touch
+                });
                 app.press("Edit");
                 app.until("reading has all the page", move |ui| page(ui) == before);
+            }
+        });
+    }
+
+    /// The value, the dots, whether it is a triplet and a rest.
+    fn length(bar: usize, beat: usize) -> (oxiguitar_model::NoteValue, u8, bool, bool) {
+        let score = score();
+        let beat = &score.tracks[0].staves[0].bars[bar].voices[0].beats[beat];
+        let duration = &beat.duration;
+        let triplet = duration.tuplets == [Tuplet::TRIPLET];
+        let rest = beat.kind == oxiguitar_model::BeatKind::Rest;
+        (duration.value, duration.dots, triplet, rest)
+    }
+
+    #[test]
+    fn rhythm_is_changed_at_the_caret() {
+        use oxiguitar_model::NoteValue::{Eighth, Half, Quarter};
+        on_window_thread(|| {
+            let app = App::sized(&folder("rhythm"), 1366, 1024);
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            tap(&app, 1, 1, 1);
+            app.press("Shorter");
+            assert_eq!(length(1, 1), (Eighth, 0, false, false));
+            app.press("Longer");
+            app.press("Longer");
+            assert_eq!(length(1, 1), (Half, 0, false, false));
+            app.press("Undo");
+            assert_eq!(length(1, 1), (Quarter, 0, false, false));
+            for (tool, there, lit) in [
+                (
+                    "Dot",
+                    (Quarter, 1, false, false),
+                    Marks {
+                        dot: true,
+                        ..Default::default()
+                    },
+                ),
+                (
+                    "Triplet",
+                    (Quarter, 0, true, false),
+                    Marks {
+                        triplet: true,
+                        ..Default::default()
+                    },
+                ),
+            ] {
+                app.press(tool);
+                assert_eq!((length(1, 1), app.ui.get_marks()), (there, lit));
+                app.press(tool);
+                assert_eq!(length(1, 1), (Quarter, 0, false, false));
+                assert_eq!(app.ui.get_marks(), Marks::default());
+            }
+            app.press("Rest");
+            assert_eq!(length(1, 1), (Quarter, 0, false, true));
+            assert!(app.ui.get_marks().rest && notes(1, 1).is_empty());
+            // A rest that is tied is the note before it, held on.
+            app.press("Tie");
+            assert!(app.ui.get_marks().tie);
+            assert_eq!((length(1, 1).3, notes(1, 1)), (false, vec![(1, 3)]));
+            app.press("Tie");
+            assert!(!app.ui.get_marks().tie);
+            assert!(!app.speaker.is_open(), "only a note that is written sounds");
+        });
+    }
+
+    #[test]
+    fn what_is_deleted_depends_on_where_the_caret_is() {
+        on_window_thread(|| {
+            let app = App::new(&folder("delete"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            tap(&app, 1, 1, 3);
+            assert!(!app.ui.get_can_delete(), "no note on this string");
+            app.press("Write 2");
+            assert!(app.ui.get_can_delete());
+            app.press("Delete");
+            assert_eq!(notes(1, 1), [(1, 3)]);
+            tap(&app, 1, 1, 1);
+            app.press("Delete");
+            assert!(notes(1, 1).is_empty() && length(1, 1).3, "a rest is left");
+            let beats = || score().tracks[0].staves[0].bars[1].voices[0].beats.len();
+            assert_eq!(beats(), 4);
+            app.press("Delete");
+            assert_eq!((beats(), at()), (3, Some((0, 1, 1, 1))));
+        });
+    }
+
+    #[test]
+    fn arrows_go_on_and_add_bars_at_the_end() {
+        on_window_thread(|| {
+            let app = App::new(&folder("arrows"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            app.press("More tools");
+            tap(&app, 0, 3, 1);
+            app.press("Next beat");
+            assert_eq!(at(), Some((0, 1, 0, 1)));
+            app.press("Beat before");
+            app.press("String below");
+            app.press("String below");
+            app.press("String above");
+            assert_eq!(at(), Some((0, 0, 3, 2)));
+            assert!(!app.ui.get_can_undo(), "moving changes nothing");
+
+            let last = score().bar_count() - 1;
+            assert_eq!(last, 159);
+            {
+                let (state, _) = here().unwrap();
+                let mut s = state.borrow_mut();
+                let caret = s.editor.caret().unwrap();
+                s.editor.go_to(oxiguitar_edit::Caret {
+                    bar: last,
+                    beat: 3,
+                    ..caret
+                });
+            }
+            app.press("Next beat");
+            assert_eq!(
+                (score().bar_count(), at()),
+                (last + 2, Some((0, last + 1, 0, 2)))
+            );
+            app.press("Next beat");
+            assert_eq!(score().bar_count(), last + 2, "none after an empty one");
+            // A beat after the other, as long as the one before.
+            app.press("Write 1");
+            app.press("Shorter");
+            for _ in 0..3 {
+                app.press("Next beat");
+                app.press("Write 1");
+            }
+            assert_eq!(at(), Some((0, last + 1, 3, 2)));
+            assert!((0..4).all(|b| length(last + 1, b).0 == oxiguitar_model::NoteValue::Eighth));
+            app.until("the end is there", is_drawn);
+            let caret = app.ui.get_caret();
+            assert!(
+                caret.shown
+                    && caret.top + caret.height <= -app.ui.get_view_y() + app.ui.get_view_height()
+            );
+            // The player knows the new bar.
+            app.press("Edit");
+            app.press("Scroll");
+            app.pass(0.3);
+            assert!(app.ui.get_scrolling() && app.ui.get_cursor().shown);
+            app.pass(3.0);
+            assert!(!app.ui.get_scrolling(), "the song's new end");
+        });
+    }
+
+    #[test]
+    fn a_tablet_shows_every_tool_at_once_and_a_phone_opens_a_row() {
+        use i_slint_backend_testing::ElementHandle;
+        on_window_thread(|| {
+            for (width, height) in [
+                (411, 860),
+                (860, 411),
+                (800, 1280),
+                (1280, 800),
+                (1024, 1366),
+                (1366, 1024),
+            ] {
+                let tablet = width.min(height) >= 600;
+                let app = App::sized(&folder("tools"), width, height);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                app.press("Edit");
+                let seen = || {
+                    let is_in = |name: &&&str| {
+                        let mut found = ElementHandle::find_by_accessible_label(&app.ui, name);
+                        found.next().is_some_and(|b| {
+                            let (place, size) = (b.absolute_position(), b.size());
+                            place.x >= -2.0
+                                && place.x + size.width <= width as f32 + 2.0
+                                && place.y >= -2.0
+                                && place.y + size.height <= height as f32 + 2.0
+                        })
+                    };
+                    TOOLS.iter().filter(is_in).count()
+                };
+                let more = ElementHandle::find_by_accessible_label(&app.ui, "More tools").count();
+                assert_eq!(more, usize::from(!tablet), "at {width}");
+                if !tablet {
+                    assert_eq!(seen(), 0);
+                    app.press("More tools");
+                    app.frames();
+                    assert!(seen() >= 7, "{} at {width}", seen());
+                    app.press("More tools");
+                    assert_eq!(seen(), 0);
+                } else {
+                    assert_eq!(seen(), TOOLS.len(), "at {width} x {height}");
+                    // Every one can be hit: they hardly overlap.
+                    let mut places: Vec<f32> = (TOOLS.iter())
+                        .map(|t| {
+                            let mut found = ElementHandle::find_by_accessible_label(&app.ui, t);
+                            found.next().unwrap().absolute_position().x
+                        })
+                        .collect();
+                    places.sort_by(f32::total_cmp);
+                    assert!(places.windows(2).all(|p| p[1] - p[0] >= 55.9), "{places:?}");
+                }
+            }
+        });
+    }
+
+    /// The tools beyond the strip of frets.
+    const TOOLS: &[&str] = &[
+        "Beat before",
+        "String above",
+        "String below",
+        "Next beat",
+        "Rest",
+        "Tie",
+        "Longer",
+        "Shorter",
+        "Dot",
+        "Triplet",
+    ];
+
+    #[test]
+    fn what_is_edited_stays_in_sight() {
+        on_window_thread(|| {
+            for ink in [0, 1] {
+                let app = App::new(&folder("in-sight"));
+                app.open("song.gp");
+                (0..ink).for_each(|_| app.ui.invoke_switch_ink());
+                app.until("the song is drawn", is_drawn);
+                // On the last line in sight, which the tools then cover.
+                let bar = {
+                    let (state, ui) = here().unwrap();
+                    let s = state.borrow();
+                    let end = ui.get_view_height() / s.px(s.size.0);
+                    let line = s.hits.systems.iter().rfind(|l| l.bottom < end - 4.0);
+                    line.unwrap().staves[0].bars[0].bar
+                };
+                tap(&app, bar, 0, 1);
+                app.press("Edit");
+                app.press("More tools");
+                let in_sight = |ui: &AppWindow| {
+                    let (caret, y) = (ui.get_caret(), -ui.get_view_y());
+                    caret.shown
+                        && caret.top >= y
+                        && caret.top + caret.height <= y + ui.get_view_height()
+                };
+                app.until("the page goes up", move |ui| {
+                    ui.get_view_y() < 0.0 && in_sight(ui)
+                });
+                assert_eq!(at().unwrap().1, bar);
+                app.until("it is drawn", is_drawn);
+                // Many beats further, a line at a time.
+                for _ in 0..40 {
+                    app.press("Next beat");
+                    app.until("it is in sight", in_sight);
+                }
+                app.ui.invoke_switch_pages();
+                app.until("the pages are there", move |ui| {
+                    is_drawn(ui) && in_sight(ui)
+                });
             }
         });
     }

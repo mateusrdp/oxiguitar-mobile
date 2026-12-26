@@ -15,5 +15,5 @@
 - Several tracks on the page at once: the mark beside a name in the list of tracks adds it or takes it away, and each song keeps its choice.
 - A mode for eInk screens, in colour or in black on white: the page turns by a screenful instead of scrolling, the line of music that plays is marked, and nothing is drawn until something changes.
 - Made for tablets on a music stand: music about as large as in print, larger buttons with all that fit in one bar, and lists no wider than they need to be.
-- Editing, with a pencil: a tap puts the caret on a string and a beat, with undo and redo, and one press on a strip of frets writes a note there and plays it. With the pencil off nothing can change a song.
+- Editing, with a pencil: a tap puts the caret on a string and a beat, with undo and redo, and one press on a strip of frets writes a note there and plays it; note values, dots, triplets, rests and ties, and arrows that also add bars at the end. With the pencil off nothing can change a song.
 - The screen stays on while a song is open, playing or not, with a button to switch that off.
