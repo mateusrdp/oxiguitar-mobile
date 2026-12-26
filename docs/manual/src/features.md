@@ -66,3 +66,4 @@ button there too.
 | Before saving, says what the format can't hold and what was left out when the file was opened, and offers Guitar Pro 7's format as well, or alone where the app can't write the song's own (Guitar Pro 3, 4 and 6) | `what_a_format_cannot_hold_is_said_first`, `a_song_is_offered_in_the_formats_that_hold_it`, `every_corpus_file_opens_is_saved_and_plays` |
 | Back to the song as its file is, which can be undone | `a_song_as_its_file_again_is_not_kept` |
 | Every release is an APK signed with the release key, with a number for Android that always rises, so each one installs over the one before. Pull requests only ever have a debug key | `stage:release scripts` |
+| A release goes out only with the certificate whose fingerprint is in the repository and in the manual | `stage:release scripts` |

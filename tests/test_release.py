@@ -99,6 +99,26 @@ class Release(unittest.TestCase):
         self.assertEqual(self.certificates(debug), [self.other.fingerprint])
         self.assertEqual(self.certificates(self.signed(debug, self.key)), [self.key.fingerprint])
 
+    def check(self, apk, *options):
+        return run(sys.executable, ROOT / "scripts/check-apk.py", apk, *options)
+
+    def test_only_an_apk_signed_with_the_release_key_goes_out(self):
+        apk, certificate = self.apk("app"), self.folder / "certificate.sha256"
+        # As keytool prints it.
+        certificate.write_text(":".join(re.findall("..", self.key.fingerprint.upper())) + "\n")
+        code, said = self.check(self.signed(apk, self.key), "--certificate", certificate)
+        self.assertEqual(code, 0, said)
+        code, said = self.check(self.signed(apk, self.other), "--certificate", certificate)
+        self.assertIn("not by the key in", said)
+        self.assertNotEqual(code, 0)
+        code, said = self.check(apk)
+        self.assertIn("0 valid signatures", said)
+        self.assertNotEqual(code, 0)
+        certificate.write_text("not made yet\n")
+        code, said = self.check(self.signed(apk, self.key), "--certificate", certificate)
+        self.assertIn("isn't made yet", said)
+        self.assertNotEqual(code, 0)
+
     def test_nothing_is_signed_without_the_key(self):
         apk, out = self.apk("app"), self.folder / "never.apk"
         for missing in self.key.env:
