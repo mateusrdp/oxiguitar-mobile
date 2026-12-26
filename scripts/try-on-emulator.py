@@ -13,12 +13,14 @@ adb be root (`google_apis`, not `google_apis_playstore`): only root can touch
 with two fingers.
 """
 
+import math
 import re
 import struct
 import subprocess
 import sys
 import threading
 import time
+import wave
 from pathlib import Path
 
 from PIL import Image, ImageChops
@@ -29,7 +31,7 @@ DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
 # The buttons of the bar, in order, and its colour and height (app/ui).
 BUTTONS = ["hide", "files", "tracks", "pages", "dark", "practice", "play"]
-PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster"]
+PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
 LINE = 52
@@ -285,6 +287,53 @@ def practice():
     push("practice")
 
 
+def make_sounds():
+    """A SoundFont, and an SFZ instrument of one sine, on the phone."""
+    with wave.open(str(out / "sine.wav"), "wb") as w:
+        w.setparams((1, 2, 48000, 0, "NONE", ""))
+        w.writeframes(b"".join(struct.pack("<h", int(12000 * math.sin(math.tau * 440 * i / 48000))) for i in range(48000)))
+    (out / "sine.sfz").write_text("<region> sample=sine.wav lokey=0 hikey=127 pitch_keycenter=69\n")
+    shell(f"mkdir -p {DOWNLOADS}/Sine")
+    for name in ("sine.wav", "sine.sfz"):
+        adb("push", str(out / name), f"{DOWNLOADS}/Sine/{name}")
+        (out / name).unlink()
+    adb("push", str(ROOT / "assets/soundfonts/TimGM6mb.sf2"), f"{DOWNLOADS}/Another.sf2")
+    for path in ("Sine/sine.wav", "Sine/sine.sfz", "Another.sf2"):
+        media_id(path)
+
+
+def sounds():
+    """Adds sound sets with Android's pickers, and plays one."""
+    make_sounds()
+    push("practice")
+    push("sounds")
+    sheet = shot("6-sounds")
+    line = bar(sheet)[1] - (2.5 * LINE + 8) * density()
+    # The last line has the two ways to add one, about the middle.
+    adb("logcat", "-c")
+    tap(sheet.width / 2 + 46 * density(), line, 5)
+    expect("adds a SoundFont file", pick("Another.sf2") and logged(r'sounds added: Another.sf2: Ok', 60))
+    time.sleep(2)
+    adb("logcat", "-c")
+    tap(sheet.width / 2 - 46 * density(), line, 5)
+    shot("6-sounds-folder")
+    picked = pick("Sine") and press(r'(?i)text="(use this folder|select)"')
+    press(r'(?i)text="allow"')
+    expect("adds a folder with an SFZ instrument", picked and logged("sounds added: Sine: Ok", 60))
+    time.sleep(2)
+    listed = shot("6-sounds-added")
+    top = bar(listed)[0]
+    # The second set, "Sine: sine", for acoustic guitars: the first icon.
+    tap(34 * density(), top + (8 + 92 + 64) * density())
+    expect("picks it", changed(listed, shot("6-sounds-picked")) > 0)
+    push("sounds")
+    push("practice")
+    push("play")
+    time.sleep(3)
+    expect("plays with it", not stands_still())
+    push("play")
+
+
 def stands_still():
     first = cursor(shot("now"))
     time.sleep(1.5)
@@ -360,6 +409,7 @@ def playing():
     expect("plays on from there", cursor(shot("now")) not in (None, moved))
     practice()
     interrupted()
+    sounds()
 
 
 def coming_back():
@@ -404,6 +454,8 @@ def pick(name):
         return True
     press('content-desc="Show roots"')
     press('text="Downloads"')
+    # In the picker for folders it is a folder of the phone's storage.
+    press('text="Download"')
     for _ in range(3):
         if press(wanted):
             return True

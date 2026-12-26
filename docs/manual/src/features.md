@@ -13,7 +13,7 @@ button there too.
 
 | Feature | Tests |
 | --- | --- |
-| Opens Guitar Pro 3 to 8 files (.gp3, .gp4, .gp5, .gpx, .gp), through the desktop's own plugins | `opens_guitar_pro_3`, `opens_guitar_pro_4`, `opens_guitar_pro_5`, `opens_guitar_pro_6`, `opens_guitar_pro_7_and_8`, `every_corpus_file_opens` |
+| Opens Guitar Pro 3 to 8 files (.gp3, .gp4, .gp5, .gpx, .gp), through the desktop's own plugins | `opens_guitar_pro_3`, `opens_guitar_pro_4`, `opens_guitar_pro_5`, `opens_guitar_pro_6`, `opens_guitar_pro_7_and_8`, `every_corpus_file_opens_and_plays` |
 | Opens MIDI files (.mid, .midi, .kar, .rmi) | `opens_midi_files` |
 | Opens a file whatever another app called it, and says why when it can't | `a_file_with_the_wrong_name_still_opens`, `says_why_a_file_does_not_open` |
 | Opens a file from the file picker or another app, also before the app has started | `a_file_given_before_the_window_waits_for_it` |
@@ -32,6 +32,8 @@ button there too.
 | Loop: the cursor's line of music, or the one at the top of the page, with two ends to drag | `a_loop_starts_as_a_line_and_its_ends_can_be_dragged` |
 | Speed from 25 to 200 %, in steps of 5; a tap on the number is back to 100 | `plays_slower_and_faster` |
 | Count-in and metronome | `counts_in_and_clicks_with_the_music` |
+| Sound sets the user adds, a SoundFont file or a folder with SFZ instruments, each picked for acoustic or electric guitars, basses, drums or the rest, and removed again | `sets_are_added_listed_and_removed`, `a_set_is_picked_for_a_kind_of_instrument`, `a_sound_set_is_added_picked_and_removed_while_a_song_plays`, `plays_an_sfz_instrument_where_it_is_picked` |
+| Sounds too big for the device's memory are taken back at the next start | `sounds_that_ended_the_app_are_not_loaded_again` |
 | The output is open only while something sounds, and stops when the app is left or the screen is turned off | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
 | A call, another player and unplugged headphones stop the sound; it isn't started again by itself. The screen stays on while it plays | `sounds_only_while_the_system_lets_it` |
 | Headphones that are plugged in take the sound over | `the_sound_goes_on_through_another_output` |

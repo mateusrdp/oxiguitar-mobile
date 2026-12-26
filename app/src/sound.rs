@@ -56,11 +56,15 @@ pub struct Prepared {
 /// Gets a song's instruments ready. The error is a sentence for the user.
 pub(crate) type Prepare = Box<dyn FnMut(&Score) -> Result<Prepared, String> + Send>;
 
+/// What instruments are ready for: the opened file, by number, and which
+/// choice of sounds.
+pub(crate) type Of = (u64, u64);
+
 enum ToSound {
     /// Get the song ready, if it isn't, and open the output.
     Play {
         score: Arc<Score>,
-        song: u64,
+        song: Of,
     },
     /// Close the output, whatever sounds.
     Close,
@@ -75,7 +79,7 @@ enum ToSound {
 pub(crate) enum FromSound {
     /// The song's instruments are ready: the window's half of the engine.
     Ready {
-        song: u64,
+        song: Of,
         control: Control,
         timeline: Arc<Timeline>,
         silent: Vec<String>,
@@ -124,8 +128,8 @@ impl Sound {
         Sound(to)
     }
 
-    /// Gets song number `song` ready to play and opens the output.
-    pub(crate) fn play(&self, score: Arc<Score>, song: u64) {
+    /// Gets a song ready to play and opens the output.
+    pub(crate) fn play(&self, score: Arc<Score>, song: Of) {
         self.send(ToSound::Play { score, song });
     }
 
@@ -166,7 +170,7 @@ struct Thread {
     /// For the output's callbacks to say something here.
     to: Sender<ToSound>,
     /// What the engine is ready for.
-    song: Option<u64>,
+    song: Option<Of>,
     /// The engine, while no stream has it.
     engine: Option<Engine>,
     home: Arc<Mutex<Option<Engine>>>,
@@ -215,7 +219,7 @@ impl Thread {
         self.close();
     }
 
-    fn ready(&mut self, score: &Score, song: u64) -> Result<(), String> {
+    fn ready(&mut self, score: &Score, song: Of) -> Result<(), String> {
         if self.song == Some(song) {
             return Ok(());
         }
@@ -347,9 +351,9 @@ mod tests {
         let speaker = Speaker::default();
         let (sound, _, told) = started(&speaker);
         let score = song("song.gp").score;
-        sound.play(score.clone(), 1);
+        sound.play(score.clone(), (1, 0));
         let FromSound::Ready {
-            song: 1,
+            song: (1, 0),
             mut control,
             ..
         } = next(&told)
@@ -363,19 +367,23 @@ mod tests {
         // Closed and opened again: the same engine goes on.
         sound.close();
         speaker.until_open(false);
-        sound.play(score.clone(), 1);
+        sound.play(score.clone(), (1, 0));
         assert!(matches!(next(&told), FromSound::Open));
         assert!(speaker.play(0.6) > 0.0, "and still does");
         // Another song needs its own instruments.
-        sound.play(score, 2);
-        assert!(matches!(next(&told), FromSound::Ready { song: 2, .. }));
+        sound.play(score.clone(), (2, 0));
+        assert!(matches!(next(&told), FromSound::Ready { song: (2, 0), .. }));
+        assert!(matches!(next(&told), FromSound::Open));
+        // And so does another choice of sounds.
+        sound.play(score, (2, 1));
+        assert!(matches!(next(&told), FromSound::Ready { song: (2, 1), .. }));
     }
 
     #[test]
     fn the_output_closes_once_the_last_notes_have_rung_out() {
         let speaker = Speaker::default();
         let (sound, sounding, told) = started(&speaker);
-        sound.play(song("song.gp").score, 1);
+        sound.play(song("song.gp").score, (1, 0));
         assert!(matches!(next(&told), FromSound::Ready { .. }));
         assert!(matches!(next(&told), FromSound::Open));
         speaker.play(3.0);
@@ -396,7 +404,7 @@ mod tests {
     fn the_sound_goes_on_through_another_output() {
         let speaker = Speaker::default();
         let (sound, _, told) = started(&speaker);
-        sound.play(song("song.gp").score, 1);
+        sound.play(song("song.gp").score, (1, 0));
         let FromSound::Ready { mut control, .. } = next(&told) else {
             panic!("not ready");
         };

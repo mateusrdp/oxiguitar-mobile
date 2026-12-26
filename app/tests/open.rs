@@ -9,6 +9,7 @@ use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
 use oxiguitar_mobile::{RATE, Reader};
+use oxiguitar_model::Score;
 use oxiguitar_play::TrackMix;
 
 #[path = "../../tests/support/corpus.rs"]
@@ -29,6 +30,18 @@ fn reader() -> &'static Reader {
             sounds.join("TimGM6mb.sf2"),
         )
         .expect("the sound set the APK carries");
+        // An SFZ instrument that plays silence, picked for nylon-string
+        // guitars as the app picks it (sounds.rs).
+        let silent = sounds.join("Silent/silent.sfz");
+        std::fs::create_dir_all(silent.parent().unwrap()).unwrap();
+        std::fs::write(&silent, "<region> sample=silence.wav lokey=0 hikey=127\n").unwrap();
+        std::fs::write(silent.with_file_name("silence.wav"), silence()).unwrap();
+        let pick = std::fs::canonicalize(&silent).unwrap();
+        std::fs::write(
+            data.join("settings.json"),
+            format!(r#"{{"oxiguitar.midi": {{"nylon-guitars": {pick:?}}}}}"#),
+        )
+        .unwrap();
         let packed = Command::new("python3")
             .arg(root().join("scripts/pack-plugins.py"))
             .args(["--debug", "--out"])
@@ -38,6 +51,45 @@ fn reader() -> &'static Reader {
         assert!(packed.success(), "the plugins are built and packed");
         Reader::new(&data, &data.join("cache"))
     })
+}
+
+/// A tenth of a second of silence, as a WAV file.
+fn silence() -> Vec<u8> {
+    let bytes = 2 * RATE / 10;
+    let mut wav = Vec::new();
+    wav.extend(b"RIFF");
+    wav.extend((36 + bytes).to_le_bytes());
+    wav.extend(b"WAVEfmt ");
+    wav.extend(16u32.to_le_bytes());
+    wav.extend([1u16, 1].map(u16::to_le_bytes).concat());
+    wav.extend([RATE, 2 * RATE].map(u32::to_le_bytes).concat());
+    wav.extend([2u16, 16].map(u16::to_le_bytes).concat());
+    wav.extend(b"data");
+    wav.extend(bytes.to_le_bytes());
+    wav.resize(wav.len() + bytes as usize, 0);
+    wav
+}
+
+/// How loud the first second of a score is, one track alone.
+fn loudness(score: &Score, track: usize) -> f32 {
+    let mut alone = score.clone();
+    alone.tracks[track].mix.solo = true;
+    let ready = reader().prepare(&alone).expect("it is ready");
+    assert!(ready.silent.is_empty(), "{:?}", ready.silent);
+    let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
+    control.set_schedule(Arc::new(ready.schedule));
+    control.set_sources(ready.sources);
+    for (t, track) in alone.tracks.iter().enumerate() {
+        let mix = TrackMix {
+            solo: track.mix.solo,
+            ..TrackMix::default()
+        };
+        control.set_mix(t, mix);
+    }
+    control.play(0.0, false);
+    let mut out = vec![0.0; RATE as usize * 2];
+    engine.render(&mut out, 2, 0);
+    out.iter().fold(0.0, |a, b| a.max(b.abs()))
 }
 
 fn opens(extension: &str) {
@@ -97,26 +149,19 @@ fn plays_every_track_with_the_sounds_the_app_comes_with() {
     let bytes = std::fs::read(root().join("fixtures/band.mid")).unwrap();
     let score = reader().read("band.mid", &bytes).unwrap().score;
     for track in 0..score.tracks.len() {
-        let mut alone = (*score).clone();
-        alone.tracks[track].mix.solo = true;
-        let ready = reader().prepare(&alone).expect("it is ready");
-        assert!(ready.silent.is_empty(), "{:?}", ready.silent);
-        let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
-        control.set_schedule(Arc::new(ready.schedule));
-        control.set_sources(ready.sources);
-        for (t, track) in alone.tracks.iter().enumerate() {
-            let mix = TrackMix {
-                solo: track.mix.solo,
-                ..TrackMix::default()
-            };
-            control.set_mix(t, mix);
-        }
-        control.play(0.0, false);
-        let mut out = vec![0.0; RATE as usize * 2];
-        engine.render(&mut out, 2, 0);
-        let loudest = out.iter().fold(0.0f32, |a, b| a.max(b.abs()));
+        let loudest = loudness(&score, track);
         assert!(loudest > 0.01, "track {track} is silent: {loudest}");
     }
+}
+
+/// An SFZ instrument plays the tracks it is picked for, and no other.
+#[test]
+fn plays_an_sfz_instrument_where_it_is_picked() {
+    let bytes = std::fs::read(root().join("fixtures/band.mid")).unwrap();
+    let mut score = (*reader().read("band.mid", &bytes).unwrap().score).clone();
+    assert!(loudness(&score, 0) > 0.01, "a steel-string guitar");
+    score.tracks[0].instrument.midi_program = 24;
+    assert_eq!(loudness(&score, 0), 0.0, "a nylon-string one: silence");
 }
 
 #[test]
@@ -135,10 +180,11 @@ fn says_why_a_file_does_not_open() {
     assert!(why.starts_with("cut.gp5 can't be opened: "), "{why}");
 }
 
-/// Every file of the corpus in one of the app's formats opens. Files other
-/// programs wrote (scores.tar.gz's MuseScore ones, say) are left out.
+/// Every file of the corpus in one of the app's formats opens, and what plays
+/// it gets ready and sounds. Files other programs wrote (scores.tar.gz's
+/// MuseScore ones, say) are left out.
 #[test]
-fn every_corpus_file_opens() {
+fn every_corpus_file_opens_and_plays() {
     const READ: [&str; 9] = [
         "gp3", "gp4", "gp5", "gpx", "gp", "mid", "midi", "kar", "rmi",
     ];
@@ -151,8 +197,31 @@ fn every_corpus_file_opens() {
             return Ok(corpus::Outcome::NotTaken);
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let document = reader().read(&name, data)?;
-        document.score.check_structure()?;
+        let mut score = (*reader().read(&name, data)?.score).clone();
+        score.check_structure()?;
+        // Nylon strings are silent in these tests (`reader`).
+        for track in &mut score.tracks {
+            if track.instrument.midi_program == 24 {
+                track.instrument.midi_program = 25;
+            }
+        }
+        let ready = reader().prepare(&score)?;
+        let first = ready.timeline.notes.first().map(|n| n.start);
+        let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
+        control.set_schedule(Arc::new(ready.schedule));
+        control.set_sources(ready.sources);
+        if let Some(first) = first {
+            control.play(first, false);
+            // A song may fade in for a few bars.
+            let mut out = vec![0.0; RATE as usize * 2];
+            let sounds = (0..10).any(|_| {
+                engine.render(&mut out, 2, 0);
+                out.iter().any(|x| *x != 0.0)
+            });
+            if !sounds {
+                return Err("its first ten seconds are silent".into());
+            }
+        }
         Ok(corpus::Outcome::Passed)
     });
 }

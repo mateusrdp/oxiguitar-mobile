@@ -10,9 +10,11 @@ use slint::{ModelRc, VecModel};
 
 use super::{AppWindow, Shared, State, note_place, on_window};
 use crate::cursor;
+use crate::kept;
 use crate::player::{At, Player};
 use crate::sound::{FromSound, Sound};
-use crate::ui::{Cursor, Stretch};
+use crate::sounds;
+use crate::ui::{Cursor, SoundSet, Stretch};
 
 /// Plays, or stops where it is.
 pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
@@ -39,8 +41,9 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
         ));
     }
     if let Some(sound) = &s.sound {
-        sound.play(score, s.opening);
+        sound.play(score, (s.opening, s.sounds_changed));
     }
+    set_loading(&s, true);
     // It goes to the cursor, wherever the page was scrolled to.
     s.turned = None;
     show_cursor(&s, ui);
@@ -61,13 +64,89 @@ pub(super) fn stop(state: &Shared, ui: &AppWindow) {
 /// The app is left: no sound, and nothing that keeps the phone awake.
 pub(super) fn close(state: &Shared, ui: &AppWindow) {
     stop(state, ui);
-    if let Some(sound) = &state.borrow().sound {
+    let s = state.borrow();
+    set_loading(&s, false);
+    if let Some(sound) = &s.sound {
         sound.close();
+    }
+}
+
+/// Set while the sounds the user picked are being loaded. An SFZ instrument
+/// is kept whole in memory, and a phone ends an app that takes more than it
+/// has: found set at the next start, the picks were too much.
+const LOADING: &str = "loading_sounds";
+
+fn set_loading(s: &State, on: bool) {
+    if kept::get::<bool>(&s.settings, LOADING) != on && (!on || sounds::any_picked(&s.settings)) {
+        kept::set(&s.settings, LOADING, &on);
+    }
+}
+
+/// At a start: takes back the picks that ended the app, if they did.
+pub(super) fn forgive(s: &State, ui: &AppWindow) {
+    if kept::get(&s.settings, LOADING) {
+        kept::set(&s.settings, LOADING, &false);
+        sounds::pick_nothing(&s.settings);
+        ui.set_message("The sounds that were picked need more memory than this device has.".into());
+    }
+}
+
+/// Lists the sound sets.
+pub(super) fn show_sounds(s: &State, ui: &AppWindow) {
+    let sets: Vec<SoundSet> = (sounds::list(&s.data).iter())
+        .map(|set| {
+            let picked = |role| sounds::is_picked(&s.settings, role, set);
+            SoundSet {
+                name: set.name.as_str().into(),
+                added: set.added.is_some(),
+                acoustic: picked(0),
+                electric: picked(1),
+                bass: picked(2),
+                drums: picked(3),
+                other: picked(4),
+            }
+        })
+        .collect();
+    ui.set_sounds(ModelRc::new(VecModel::from(sets)));
+}
+
+/// Changes the sounds, with the set at a place of the list. A song that plays
+/// goes on with the new ones.
+pub(super) fn change_sounds(
+    state: &Shared,
+    ui: &AppWindow,
+    set: i32,
+    change: impl FnOnce(&State, &sounds::Set) -> std::io::Result<()>,
+) {
+    let changed = {
+        let mut s = state.borrow_mut();
+        let sets = sounds::list(&s.data);
+        let Some(set) = usize::try_from(set).ok().and_then(|i| sets.get(i)) else {
+            return;
+        };
+        let changed = change(&s, set);
+        s.sounds_changed += 1;
+        show_sounds(&s, ui);
+        changed
+    };
+    if let Err(e) = changed {
+        ui.set_message(slint::format!("The sounds can't be changed: {e}."));
+    }
+    play_again(state, ui);
+}
+
+/// A song that plays goes on, with the sounds as they now are.
+pub(super) fn play_again(state: &Shared, ui: &AppWindow) {
+    if state.borrow().player.plays() {
+        stop(state, ui);
+        toggle(state, ui);
     }
 }
 
 fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
     let mut s = state.borrow_mut();
+    // Ready or not, the app has survived it.
+    set_loading(&s, false);
     match m {
         FromSound::Ready {
             song,
@@ -76,7 +155,7 @@ fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
             silent,
         } => {
             // Of a song that isn't open any more: the next Play makes another.
-            if song == s.opening {
+            if song == (s.opening, s.sounds_changed) {
                 s.player.ready(control, timeline);
                 if !silent.is_empty() {
                     ui.set_message(silent.join(" ").into());
