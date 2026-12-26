@@ -45,3 +45,7 @@ button there too.
 | A call, another player and unplugged headphones stop the sound; it isn't started again by itself | `sounds_only_while_the_system_lets_it` |
 | Headphones that are plugged in take the sound over | `the_sound_goes_on_through_another_output` |
 | Coming back, also after the system ended the app, shows the same song, tracks and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |
+| Editing, with the pencil: a tap puts the caret on a string and a beat, of whichever voice is there, and playing goes on from it. With the pencil off a tap changes nothing, and the other buttons stay where they are | `only_with_the_pencil_a_tap_puts_a_caret_on_a_string_and_a_beat`, `a_tap_finds_the_beat_and_the_string_in_every_voice`, `the_caret_starts_at_the_beat_that_sounds`, `the_pencil_starts_at_what_is_seen_and_leaves_the_other_buttons_where_they_are` |
+| Undo and redo, without a limit, also after the pencil was put down | `a_change_is_undone_and_redone_and_only_its_line_is_drawn_again` |
+| Nothing is changed while a song plays or scrolls | `nothing_is_changed_while_the_song_goes_on` |
+| A change draws only what it changed; on an eInk screen it is one new picture | `a_changed_note_leaves_the_rest_of_the_page_as_it_was`, `a_changed_page_is_drawn_as_a_new_one_would_be`, `on_an_eink_screen_a_change_is_one_new_picture` |

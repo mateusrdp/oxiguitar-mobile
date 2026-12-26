@@ -12,6 +12,7 @@
 mod canvas;
 mod cursor;
 mod document;
+mod editor;
 mod kept;
 mod page;
 mod place;

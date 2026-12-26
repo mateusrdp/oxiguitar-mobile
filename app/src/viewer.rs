@@ -3,6 +3,7 @@
 
 //! The window's side: the open file, what is in sight and the tiles it needs.
 
+mod editing;
 mod playing;
 mod still;
 
@@ -16,10 +17,11 @@ use std::time::Instant;
 use oxiguitar_display::Rect;
 use oxiguitar_host::SharedSettings;
 use oxiguitar_layout::Hits;
-use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel};
+use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::canvas::{Sheets, TILE};
 use crate::document::{Document, Reader};
+use crate::editor::Editor;
 use crate::kept::{self, Ink, View};
 use crate::page::{self, Ask, Colours, Shape, Tell};
 use crate::place::{self, Place};
@@ -180,6 +182,11 @@ struct State {
     settings: SharedSettings,
     view: View,
     document: Option<Document>,
+    editor: Editor,
+    /// Counts the changes of songs, and how many there were when it was last
+    /// worked out when the song's bars play.
+    revision: u64,
+    timed: u64,
     /// The tracks on the page, in the score's order: at least one.
     tracks: Vec<usize>,
     page: Sender<Ask>,
@@ -203,9 +210,14 @@ struct State {
     drawing: u64,
     /// Pixels per point the tiles are drawn at.
     scale: f32,
+    /// What the tiles are of, at that scale and in which colours.
+    drawn: Option<(Of, f32, Colours)>,
     /// The tiles there are, in the order of `shown`, which the window draws.
     tiles: Vec<(u32, u32)>,
     shown: Rc<VecModel<Tile>>,
+    /// Those of them that a change of the song made wrong, until the new ones
+    /// come.
+    stale: Vec<(u32, u32)>,
     /// The tiles asked for that haven't come.
     missing: Vec<(u32, u32)>,
     /// What an eInk screen needs besides.
@@ -220,8 +232,9 @@ struct State {
 /// What an engraving is of: the same again needs no engraving.
 #[derive(Clone, Debug, PartialEq)]
 struct Of {
-    /// The opened file ([`State::opening`]).
+    /// The opened file ([`State::opening`]) and its changes.
     file: u64,
+    revision: u64,
     tracks: Vec<usize>,
     shape: Shape,
 }
@@ -268,6 +281,20 @@ impl State {
             colours: self.colours(),
             tiles,
         });
+    }
+
+    /// Whether the page that was just made is the one that is drawn, but for a
+    /// change of the song.
+    fn is_edited(&self, ui: &AppWindow) -> bool {
+        let (Some((old, scale, colours)), Some(new)) = (&self.drawn, &self.asked.1) else {
+            return false;
+        };
+        let now = self.px(self.size.0) * ui.window().scale_factor();
+        let same = Of {
+            revision: new.revision,
+            ..old.clone()
+        };
+        old.revision != new.revision && same == *new && (*scale, *colours) == (now, self.colours())
     }
 
     /// Whether the newest engraving asked for is there.
@@ -349,6 +376,9 @@ pub(crate) fn window(
         view: kept::get(&settings, View::KEY),
         settings,
         document: None,
+        editor: Editor::default(),
+        revision: 0,
+        timed: 0,
         tracks: vec![0],
         page: page::start(|t| on_window(move |s, ui| page_told(s, ui, t))),
         asked: (0, None),
@@ -361,8 +391,10 @@ pub(crate) fn window(
         kept_y: 0.0,
         drawing: 0,
         scale: 1.0,
+        drawn: None,
         tiles: Vec::new(),
         shown: Rc::default(),
+        stale: Vec::new(),
         missing: Vec::new(),
         still: Still::default(),
         opening: 0,
@@ -434,10 +466,24 @@ pub(crate) fn window(
         let (state, ui) = (state.clone(), ui.as_weak());
         move |x, y| {
             if let Some(ui) = ui.upgrade() {
-                playing::tapped(&state, &ui, x, y);
+                let s = state.borrow();
+                let edits = s.editor.is_on() && !s.player.goes();
+                drop(s);
+                if edits {
+                    editing::tapped(&state, &ui, x, y);
+                } else {
+                    playing::tapped(&state, &ui, x, y);
+                }
             }
         }
     });
+    ui.on_switch_editing(with(&state, &ui, editing::switch));
+    ui.on_undo(with(&state, &ui, |s, ui| {
+        editing::change(s, ui, Editor::undo);
+    }));
+    ui.on_redo(with(&state, &ui, |s, ui| {
+        editing::change(s, ui, Editor::redo);
+    }));
     ui.on_resized(with(&state, &ui, |s, ui| {
         if ui.get_view_width() == s.borrow().size.0 {
             // Taller or shorter only: the same page, more or less of it.
@@ -662,6 +708,9 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         }
         s.player.new_song(document.times.clone());
         s.document = Some(document);
+        s.editor = Editor::default();
+        s.timed = s.revision;
+        editing::show(&s, ui);
         keep_awake(&mut s);
         playing::show_controls(&s, ui);
         list_recent(&s, ui);
@@ -685,6 +734,15 @@ fn change_tracks(state: &Shared, ui: &AppWindow, change: impl FnOnce(&mut Vec<us
     {
         let mut s = state.borrow_mut();
         change(&mut s.tracks);
+        let State {
+            editor,
+            document,
+            tracks,
+            ..
+        } = &mut *s;
+        if let Some(d) = document {
+            editor.keep_to(&d.score, tracks);
+        }
         show_tracks(&s, ui);
     }
     lay_out(state, ui);
@@ -801,6 +859,7 @@ fn lay_out(state: &Shared, ui: &AppWindow) {
         s.short = window.width.min(window.height);
         let of = Of {
             file: s.opening,
+            revision: s.revision,
             tracks: s.tracks.clone(),
             shape: if s.view.pages {
                 Shape::Pages
@@ -836,7 +895,9 @@ fn draw(state: &Shared, ui: &AppWindow) {
         let px = s.px(s.size.0);
         s.drawing += 1;
         s.scale = px * ui.window().scale_factor();
+        s.drawn = (s.asked.1.clone()).map(|of| (of, s.scale, s.colours()));
         s.missing.clear();
+        s.stale.clear();
         // As far right as before: at the same zoom, or, after a pinch, what
         // was between the fingers.
         let before = ui.get_canvas_width() * ui.get_live();
@@ -846,18 +907,7 @@ fn draw(state: &Shared, ui: &AppWindow) {
         } else {
             0.0
         };
-        let papers: Vec<Paper> = (s.sheets.rects.iter())
-            .map(|r| Paper {
-                y: r.y * px,
-                width: r.width * px,
-                height: r.height * px,
-            })
-            .collect();
-        let canvas = Canvas {
-            papers,
-            width: width * px,
-            height: height * px,
-        };
+        let canvas = canvas(&s);
         let y = place::y_of(&s.hits, &s.sheets.rects, s.place) * px;
         let most = |canvas: f32, view: f32| (canvas - view).max(0.0);
         let at = (
@@ -887,6 +937,73 @@ fn draw(state: &Shared, ui: &AppWindow) {
     ask_tiles(state, ui);
 }
 
+/// The sheets of the page there is, in the window's pixels.
+fn canvas(s: &State) -> Canvas {
+    let px = s.px(s.size.0);
+    let (width, height) = s.sheets.size();
+    let papers = (s.sheets.rects.iter()).map(|r| Paper {
+        y: r.y * px,
+        width: r.width * px,
+        height: r.height * px,
+    });
+    Canvas {
+        papers: papers.collect(),
+        width: width * px,
+        height: height * px,
+    }
+}
+
+/// Draws the page again where a change of the song `changed` it, with the view
+/// where it is: the rest keeps its tiles, and each of the others its old one
+/// until the new one is there, so nothing blinks.
+fn redraw(state: &Shared, ui: &AppWindow, changed: &[Rect]) {
+    let still = {
+        let mut guard = state.borrow_mut();
+        let s = &mut *guard;
+        let scale = s.scale;
+        let lasts = |(c, r): (u32, u32)| {
+            let tile = Sheets::tile_rect(c, r, scale);
+            !changed.iter().any(|there| there.intersects(&tile))
+        };
+        s.missing.clear();
+        s.drawn = (s.asked.1.clone()).map(|of| (of, s.scale, s.colours()));
+        let page = canvas(s);
+        if s.is_still() {
+            let (x, y) = still::sight(s, ui);
+            let most = (page.height - ui.get_view_height()).max(0.0);
+            let shown = s.tiles.iter().copied().zip(s.shown.iter());
+            s.still.change(page, (x, y.max(-most)), shown, lasts);
+            true
+        } else {
+            // What is below the end of a song that got shorter has no new tile.
+            let (_, end) = s.sheets.size();
+            for i in (0..s.tiles.len()).rev() {
+                let (c, r) = s.tiles[i];
+                if Sheets::tile_rect(c, r, scale).y >= end {
+                    s.tiles.remove(i);
+                    s.shown.remove(i);
+                }
+            }
+            s.stale.retain(|t| s.tiles.contains(t));
+            for tile in &s.tiles {
+                if !lasts(*tile) && !s.stale.contains(tile) {
+                    s.stale.push(*tile);
+                }
+            }
+            page.show(ui);
+            playing::show_cursor(s, ui);
+            playing::show_controls(s, ui);
+            false
+        }
+    };
+    if still {
+        still::update(state, ui);
+    } else {
+        ask_tiles(state, ui);
+        editing::follow(state, ui);
+    }
+}
+
 /// Asks for the tiles in sight and just beyond that aren't there, and lets go
 /// of those far away.
 fn ask_tiles(state: &Shared, ui: &AppWindow) {
@@ -914,10 +1031,11 @@ fn ask_tiles(state: &Shared, ui: &AppWindow) {
         if !Sheets::tile_rect(c, r, scale).intersects(&far) {
             s.tiles.remove(i);
             s.shown.remove(i);
+            s.stale.retain(|t| *t != (c, r));
         }
     }
     let mut missing = s.sheets.tiles_for(near, scale);
-    missing.retain(|t| !s.tiles.contains(t));
+    missing.retain(|t| !s.tiles.contains(t) || s.stale.contains(t));
     // Every pixel scrolled comes here: the same tiles aren't asked for twice.
     if missing.is_empty() || missing.iter().all(|t| s.missing.contains(t)) {
         return;
@@ -927,8 +1045,13 @@ fn ask_tiles(state: &Shared, ui: &AppWindow) {
 
 fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
     match told {
-        Tell::Engraved { id, sheets, hits } => {
-            {
+        Tell::Engraved {
+            id,
+            sheets,
+            hits,
+            changed,
+        } => {
+            let edited = {
                 let mut s = state.borrow_mut();
                 if id != s.asked.0 {
                     return;
@@ -936,8 +1059,13 @@ fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
                 s.made = id;
                 s.sheets = sheets;
                 s.hits = hits;
+                s.is_edited(ui)
+            };
+            if edited {
+                redraw(state, ui, &changed);
+            } else {
+                draw(state, ui);
             }
-            draw(state, ui);
             came_back(&state.borrow());
         }
         Tell::Tile {
@@ -961,7 +1089,12 @@ fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
                 s.still.hold(at, tile);
                 drop(s);
                 still::settle(state, ui);
-            } else if !s.tiles.contains(&at) {
+            } else if let Some(i) = s.tiles.iter().position(|t| *t == at) {
+                if s.stale.contains(&at) {
+                    s.stale.retain(|t| *t != at);
+                    s.shown.set_row_data(i, tile);
+                }
+            } else {
                 s.tiles.push(at);
                 // One more at the end: the others keep their pictures in the
                 // graphics memory.
@@ -976,7 +1109,6 @@ mod tests {
     use super::*;
     use crate::kept::tests::folder;
     use crate::testing::{App, file, on_window_thread};
-    use slint::Model;
 
     /// The first bar of the line of music at the top of the view.
     fn bar_on_top() -> usize {
@@ -986,10 +1118,13 @@ mod tests {
         })
     }
 
-    fn is_drawn(ui: &AppWindow) -> bool {
+    pub(super) fn is_drawn(ui: &AppWindow) -> bool {
         let (s, _) = HERE.with_borrow(Clone::clone).unwrap();
         let s = s.borrow();
-        let there = !s.tiles.is_empty() && s.missing.is_empty() && !s.still.is_outdated();
+        let there = !s.tiles.is_empty()
+            && s.missing.is_empty()
+            && s.stale.is_empty()
+            && !s.still.is_outdated();
         s.is_made() && there && ui.get_live() == 1.0
     }
 
@@ -1167,6 +1302,7 @@ mod tests {
                 // A tablet's one bar has what a phone opens a second one for,
                 // but for the screen's buttons where they don't fit.
                 let (practice, screen) = (tablet, tablet && width > 800);
+                assert!(there("Edit") && !there("Undo"), "the pencil is off");
                 assert_eq!((there("Loop"), there("Practice")), (practice, !practice));
                 assert_eq!((there("eInk"), there("Screen")), (screen, !screen));
                 for (inside, opener, row) in [
@@ -1344,7 +1480,7 @@ mod tests {
     }
 
     /// Opens a song with the eInk mode in colour, or else in black on white.
-    fn on_eink(name: &'static str, song: &str, colour: bool) -> App {
+    pub(super) fn on_eink(name: &'static str, song: &str, colour: bool) -> App {
         let app = App::new(&folder(name));
         app.open(song);
         app.press("Screen");
@@ -1357,7 +1493,7 @@ mod tests {
     }
 
     /// Everything of the page that the window draws.
-    fn picture(ui: &AppWindow) -> impl PartialEq + std::fmt::Debug + use<> {
+    pub(super) fn picture(ui: &AppWindow) -> impl PartialEq + std::fmt::Debug + use<> {
         let tiles: Vec<_> = ui.get_tiles().iter().map(|t| (t.x, t.y)).collect();
         let place = (ui.get_view_x(), ui.get_view_y(), ui.get_live());
         (place, tiles, ui.get_cursor(), ui.get_canvas_height())
