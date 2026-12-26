@@ -275,7 +275,9 @@ fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
             silent,
         } => {
             // Of a song that isn't open any more: the next Play makes another.
-            if song == song_of(&s) {
+            // The song may have been changed since: what is made ready for the
+            // change comes after this.
+            if (song.0, song.1) == (s.opening, s.sounds_changed) {
                 s.player.ready(control);
                 if !silent.is_empty() {
                     ui.set_message(silent.join(" ").into());
