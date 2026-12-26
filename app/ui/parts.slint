@@ -30,8 +30,18 @@ export global Look {
     out property <color> faint: root.still ? root.pen : #9aa0a6;
     // Around what lies on something of its own colour.
     out property <length> edge: root.still ? 2px : 0px;
+    // A tablet, which stands at arm's length rather than lies in a hand.
+    in property <bool> large;
     // The least a thumb hits without looking.
-    out property <length> touch: 52px;
+    out property <length> touch: root.large ? 60px : 52px;
+    out property <length> icon: root.large ? 30px : 24px;
+    out property <length> letters: root.large ? 20px : 16px;
+
+    // How far apart `count` buttons are along an edge: all of a phone's, but
+    // within one hand's reach on a tablet.
+    public pure function step(edge: length, count: int) -> length {
+        root.large ? min((edge - root.touch) / (count - 1), 1.5 * root.touch) : (edge - root.touch) / (count - 1)
+    }
 }
 
 // A button that is only its icon. `on` is for those that switch something.
@@ -41,7 +51,7 @@ export component IconButton inherits Rectangle {
     in property <string> label;
     in property <bool> on;
     in property <bool> filled;
-    in property <length> size: 24px;
+    in property <length> size: Look.icon;
     in property <bool> enabled: true;
     callback clicked <=> touch.clicked;
 
@@ -80,13 +90,15 @@ export component IconButton inherits Rectangle {
 }
 
 // A bar of buttons, along the bottom of a tall window or the right of a wide
-// one. The button `n` of `count` is at `n * step-x`, `n * step-y`: every one
-// takes the same part of it.
+// one. The button `n` of `count` is at `start-x + n * step-x`, and so down: the
+// last is always in the corner, for the thumb.
 export component Bar inherits Rectangle {
     in property <bool> wide;
     in property <int> count;
-    out property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (root.count - 1);
-    out property <length> step-y: root.wide ? (self.height - Look.touch) / (root.count - 1) : 0px;
+    out property <length> step-x: root.wide ? 0px : Look.step(self.width, root.count);
+    out property <length> step-y: root.wide ? Look.step(self.height, root.count) : 0px;
+    out property <length> start-x: root.wide ? 0px : self.width - Look.touch - (root.count - 1) * self.step-x;
+    out property <length> start-y: root.wide ? self.height - Look.touch - (root.count - 1) * self.step-y : 0px;
 
     background: Look.bar;
 
@@ -97,6 +109,30 @@ export component Bar inherits Rectangle {
         height: root.wide ? root.height : Look.edge;
         background: Look.text;
     }
+}
+
+// Buttons that go together: some of a bar's, from its button `first` of `of`,
+// or, at -1, all there are in a bar of their own. The button `n` is at
+// `n * step-x`, `n * step-y`.
+export component Group inherits Rectangle {
+    in property <bool> wide;
+    in property <int> count;
+    in property <int> first;
+    in property <int> of;
+    // How long the bar is, and where it is the other way.
+    in property <length> edge;
+    in property <length> across;
+    property <length> step: Look.step(root.edge, root.first < 0 ? root.count : root.of);
+    property <int> after: root.first < 0 ? root.count : root.of - root.first;
+    property <length> start: root.edge - Look.touch - (root.after - 1) * root.step;
+    property <length> long: Look.touch + (root.count - 1) * root.step;
+    out property <length> step-x: root.wide ? 0px : root.step;
+    out property <length> step-y: root.wide ? root.step : 0px;
+
+    x: root.wide ? root.across : root.start;
+    y: root.wide ? root.start : root.across;
+    width: root.wide ? Look.touch : root.long;
+    height: root.wide ? root.long : Look.touch;
 }
 
 // Things one below the other that scroll when there are more than fit: with
@@ -158,7 +194,7 @@ export component Line inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
         text: root.text;
-        font-size: 16px;
+        font-size: Look.letters;
         color: root.chosen ? Look.on : Look.text;
     }
 
@@ -212,7 +248,8 @@ export component Sheet inherits Rectangle {
     in property <length> room-height;
     in property <length> wanted;
 
-    width: root.wide ? min(360px, root.room-width * 0.6) : root.room-width;
+    // As wide as a phone at most, in the corner of the buttons.
+    width: root.wide ? min(7 * Look.touch, root.room-width * 0.6) : min(root.room-width, 8 * Look.touch);
     height: min(root.wanted + 16px, root.room-height * (root.wide ? 1 : 0.6));
     x: root.room-width - self.width;
     y: root.room-height - self.height;
@@ -276,7 +313,7 @@ export component LoopEnd inherits TouchArea {
 }
 
 export global SoundLine {
-    out property <length> tall: 92px;
+    out property <length> tall: 40px + Look.touch;
 }
 
 // A sound set: its name, and under it the kinds of instrument it plays.
@@ -301,7 +338,7 @@ export component SoundRow inherits Rectangle {
         vertical-alignment: center;
         overflow: elide;
         text: root.name;
-        font-size: 16px;
+        font-size: Look.letters;
         color: Look.text;
     }
 

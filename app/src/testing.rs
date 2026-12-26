@@ -77,6 +77,11 @@ pub(crate) struct App {
 
 impl App {
     pub(crate) fn new(data: &Path) -> App {
+        App::sized(data, 411, 860)
+    }
+
+    /// The app on a screen of another size, in logical pixels.
+    pub(crate) fn sized(data: &Path, width: u32, height: u32) -> App {
         let covered = Rc::new(Cell::new(false));
         let speaker = Speaker::default();
         let may_sound = Rc::new(Cell::new(true));
@@ -125,7 +130,7 @@ impl App {
         });
         let parse = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
         let ui = window(system, kept::load(data), parse, Box::new(prepare), now).unwrap();
-        ui.window().set_size(PhysicalSize::new(411, 860));
+        ui.window().set_size(PhysicalSize::new(width, height));
         ui.show().unwrap();
         App {
             ui,
