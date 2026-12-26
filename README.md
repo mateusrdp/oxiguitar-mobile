@@ -17,8 +17,15 @@ guitar tablature and score viewer, editor and player for Windows, macOS and
 Linux. The app is built on the same core and reads files through the same
 plugins.
 
-Not released yet. It asks for no permission, not even the internet, and has no
-Google library or service in it. It needs Android 8 or later.
+It asks for no permission, not even the internet, and has no Google library or
+service in it. It needs Android 8 or later.
+
+## Installing
+
+The [manual](https://mateusrdp.github.io/oxiguitar-mobile/install.html) says how,
+by hand or with Obtainium, and what to do when Android says that the developer
+isn't verified. The APKs are on the
+[releases page](https://github.com/mateusrdp/oxiguitar-mobile/releases).
 
 ## Building
 

@@ -67,3 +67,4 @@ button there too.
 | Back to the song as its file is, which can be undone | `a_song_as_its_file_again_is_not_kept` |
 | Every release is an APK signed with the release key, with a number for Android that always rises, so each one installs over the one before. Pull requests only ever have a debug key | `stage:release scripts` |
 | A release goes out only with the certificate whose fingerprint is in the repository and in the manual | `stage:release scripts` |
+| The manual names the buttons by the app's own icons | `stage:manual icons` |

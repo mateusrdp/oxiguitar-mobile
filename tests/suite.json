@@ -28,6 +28,18 @@
         "why": "ANDROID_HOME names no Android SDK (scripts/get-android-tools.sh gets one)"
       },
       "doc": "the scripts a release is made with, on APKs of a few lines and keys made for the test: the version number that always rises, and signing (`tests/test_release.py`)"
+    },
+    {
+      "name": "manual icons",
+      "run": [
+        "python3",
+        "scripts/manual-icons.py",
+        "--check"
+      ],
+      "needs": [
+        "python3"
+      ],
+      "doc": "every icon the manual shows is one of the app's, drawn as it is now (`scripts/manual-icons.py --check`)"
     }
   ]
 }
