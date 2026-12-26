@@ -540,6 +540,14 @@ def stands_still():
     return first is not None and first == cursor(shot("now"))
 
 
+def went_on(a, b):
+    """Whether a cursor is elsewhere in the song on the second picture."""
+    # The page turns: two lines on, the cursor can be at the same place of the
+    # screen. Android's clock, at the top, doesn't count.
+    page = (0, a.height // 15, a.width, a.height * 4 // 5)
+    return cursor(b) is not None and ImageChops.difference(a.crop(page), b.crop(page)).getbbox() is not None
+
+
 def interrupted():
     """What stops the sound, on a phone that plays."""
     expect("has the sound to itself", has_focus())
@@ -590,7 +598,7 @@ def playing():
     expect("a sound output is open", has_output())
     time.sleep(3)
     second = shot("6-playing-on")
-    expect("the cursor moves", cursor(second) not in (None, cursor(first)))
+    expect("the cursor moves", went_on(first, second))
     push("play")
     paused = shot("6-paused")
     time.sleep(1)
@@ -599,10 +607,10 @@ def playing():
     tap(second.width / 2, second.height / 2)
     moved = cursor(shot("6-moved"))
     expect("a tap moves the cursor", moved and moved[1] > second.height * 0.4)
+    there = shot("now")
     push("play")
     time.sleep(2)
-    shot("6-playing-there")
-    expect("plays on from there", cursor(shot("now")) not in (None, moved))
+    expect("plays on from there", went_on(there, shot("6-playing-there")))
     practice()
     interrupted()
     sounds()
