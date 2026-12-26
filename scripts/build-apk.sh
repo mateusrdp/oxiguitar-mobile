@@ -6,7 +6,8 @@
 # the plugins, javac and d8 for the one Java class, aapt2 for the manifest and
 # the icon, zipalign for 16 KB pages and apksigner with a debug key made here.
 #
-# Usage: build-apk.sh arm64-v8a|x86_64 OUT.apk
+# Usage: build-apk.sh arm64-v8a|x86_64 OUT.apk [VERSION]
+# VERSION instead of Cargo.toml's: to make the next one, and try an update.
 # Environment:
 #   ANDROID_HOME      the SDK, with a platform and build tools 35 or later
 #   ANDROID_NDK_HOME  the NDK, r27 or later
@@ -43,7 +44,7 @@ javac --release 11 -encoding UTF-8 -Xlint:all,-options -Werror -cp "$platform/an
 find "$stage/classes" -name '*.class' -exec \
     "$tools/d8" --release --min-api 26 --lib "$platform/android.jar" --output "$stage" {} +
 
-version="$(cargo pkgid -p oxiguitar-android)"
+version="${3:-$(cargo pkgid -p oxiguitar-android)}"
 version="${version##*[#@]}"
 code="$(python3 scripts/version_code.py "$version")"
 "$tools/aapt2" compile --dir android/res -o "$stage/res.zip"
@@ -56,11 +57,6 @@ key="$PWD/target/debug.keystore"
     -keysize 2048 -validity 365 -dname "CN=OxiGuitar debug" 2> /dev/null
 "$tools/apksigner" sign --ks "$key" --ks-pass pass:android "$out"
 
-# What must be true of every APK: aligned for 16 KB pages, and no permission.
-"$tools/zipalign" -c -P 16 4 "$out"
-if "$tools/aapt2" dump permissions "$out" | grep 'uses-permission'; then
-    echo "build-apk.sh: the app asks for a permission" >&2
-    exit 1
-fi
+python3 scripts/check_apk.py "$out" --abi "$abi" --version "$version"
 echo "$out: $(stat -c %s "$out") bytes"
 unzip -v "$out"

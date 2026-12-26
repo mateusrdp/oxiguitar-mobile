@@ -4,15 +4,18 @@
 """Drive the app on a running emulator, and fail if anything is wrong.
 
     python3 scripts/try-on-emulator.py APK OUT-DIR
+    python3 scripts/try-on-emulator.py APK OUT-DIR --update-from OLDER-APK
 
 It installs the APK, opens a file of every format from another app, scrolls,
 pinches, presses every button, turns the phone, picks a file, leaves with Back
-and comes back.
+and comes back. With an older APK it tries only the update from that one: the
+songs and the work that is in no file have to be there afterwards.
 Screenshots and the log go in OUT-DIR. The emulator needs an image that lets
 adb be root (`google_apis`, not `google_apis_playstore`): only root can touch
 with two fingers.
 """
 
+import argparse
 import math
 import re
 import struct
@@ -39,7 +42,12 @@ BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
 LINE = 52
 
-apk, out = sys.argv[1], Path(sys.argv[2])
+asked = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+asked.add_argument("apk")
+asked.add_argument("out", type=Path)
+asked.add_argument("--update-from", metavar="OLDER-APK")
+asked = asked.parse_args()
+apk, out = asked.apk, asked.out
 failures = []
 # How far down the bar of an upright phone ends, once it was seen: in the eInk
 # mode it has no colour to be found by.
@@ -844,21 +852,47 @@ def saving():
     shot("10-saved-again")
 
 
-def main():
-    out.mkdir(parents=True, exist_ok=True)
-    adb("root")
-    adb("wait-for-device")
-    print("Android", shell("getprop ro.build.version.release").strip(), "page size", shell("getconf PAGE_SIZE").strip())
-    expect("installs", "Success" in adb("install", "-r", apk, timeout=180))
-    adb("logcat", "-G", "16M")
-    for song in SONGS:
-        adb("push", str(song), f"{DOWNLOADS}/{song.name}")
+def install(path):
+    said = adb("install", "-r", path, timeout=180)
+    expect(f"installs {Path(path).name}", "Success" in said)
+    if "Success" not in said:
+        print(said)
 
+
+def number():
+    """Android's number for the version that is installed."""
+    return int(re.search(r"versionCode=(\d+)", shell(f"dumpsys package {APP}"))[1])
+
+
+def updating():
+    """An update over the app as someone left it: with songs, and with work
+    that is in no file."""
+    older = number()
+    expect("opens a song that is then forgotten", hand_over("long-song.gp"))
+    expect("opens a song to change", hand_over("band.mid"))
+    time.sleep(2)
+    write_a_note(2)
+    left = shot("11-before-update")
+    # The app is in front: the update ends it.
+    install(apk)
+    # The same when the first release, which has none before it, is tried over
+    # itself: check_apk.py is what wants a higher one.
+    expect(f"Android's number doesn't fall ({older} to {number()})", number() >= older)
+    shell(f"rm {DOWNLOADS}/long-song.gp")
+    adb("logcat", "-c")
     start()
-    time.sleep(5)
-    expect("starts", running())
-    shot("1-start")
+    expect("the work that is in no file is still there", logged("opened band.mid: .*, with changes", 90))
+    time.sleep(4)
+    expect("the page is as it was left", changed(left, shot("11-after-update")) < 0.01)
+    push("files")
+    files = shot("11-files")
+    adb("logcat", "-c")
+    tap(files.width / 2, bar(files)[0] + (8 + 1.5 * LINE) * density())
+    expect("a song whose file is gone still opens", logged(r"opened (long-song.gp|the file): 1 tracks, 32 bars"))
 
+
+def everything():
+    """All that the app does."""
     for song in SONGS:
         expect(f"opens {song.name} from another app", hand_over(song.name))
     time.sleep(2)
@@ -910,6 +944,26 @@ def main():
     coming_back()
     expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
     saving()
+
+
+def main():
+    out.mkdir(parents=True, exist_ok=True)
+    adb("root")
+    adb("wait-for-device")
+    print("Android", shell("getprop ro.build.version.release").strip(), "page size", shell("getconf PAGE_SIZE").strip(), "for", shell("getprop ro.product.cpu.abilist").strip())
+    install(asked.update_from or apk)
+    adb("logcat", "-G", "16M")
+    for song in SONGS:
+        adb("push", str(song), f"{DOWNLOADS}/{song.name}")
+
+    start()
+    time.sleep(5)
+    expect("starts", running())
+    shot("1-start")
+    if asked.update_from:
+        updating()
+    else:
+        everything()
 
     (out / "now.png").unlink(missing_ok=True)
     # The last song is still being drawn, and a crash takes a moment to be

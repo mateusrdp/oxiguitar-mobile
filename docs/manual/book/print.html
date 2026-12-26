@@ -1,0 +1,572 @@
+<!DOCTYPE HTML>
+<html lang="en" class="light sidebar-visible" dir="ltr">
+    <head>
+        <!-- Book generated using mdBook -->
+        <meta charset="UTF-8">
+        <title>OxiGuitar for Android</title>
+        <meta name="robots" content="noindex">
+
+
+        <!-- Custom HTML head -->
+
+        <meta name="description" content="">
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <meta name="theme-color" content="#ffffff">
+
+        <link rel="icon" href="favicon-de23e50b.svg">
+        <link rel="shortcut icon" href="favicon-8114d1fc.png">
+        <link rel="stylesheet" href="css/variables-8adf115d.css">
+        <link rel="stylesheet" href="css/general-e96d0476.css">
+        <link rel="stylesheet" href="css/chrome-d279d366.css">
+        <link rel="stylesheet" href="css/print-9e4910d8.css" media="print">
+
+        <!-- Fonts -->
+        <link rel="stylesheet" href="fonts/fonts-9644e21d.css">
+
+        <!-- Highlight.js Stylesheets -->
+        <link rel="stylesheet" id="mdbook-highlight-css" href="highlight-493f70e1.css">
+        <link rel="stylesheet" id="mdbook-tomorrow-night-css" href="tomorrow-night-4c0ae647.css">
+        <link rel="stylesheet" id="mdbook-ayu-highlight-css" href="ayu-highlight-3fdfc3ac.css">
+
+        <!-- Custom theme stylesheets -->
+        <link rel="stylesheet" href="icons-5df23d08.css">
+
+
+        <!-- Provide site root and default themes to javascript -->
+        <script>
+            const path_to_root = "";
+            const default_light_theme = "light";
+            const default_dark_theme = "navy";
+            window.path_to_searchindex_js = "searchindex-fd900d04.js";
+        </script>
+        <!-- Start loading toc.js asap -->
+        <script src="toc-be38d83a.js"></script>
+    </head>
+    <body>
+    <div id="mdbook-help-container">
+        <div id="mdbook-help-popup">
+            <h2 class="mdbook-help-title">Keyboard shortcuts</h2>
+            <div>
+                <p>Press <kbd>←</kbd> or <kbd>→</kbd> to navigate between chapters</p>
+                <p>Press <kbd>S</kbd> or <kbd>/</kbd> to search in the book</p>
+                <p>Press <kbd>?</kbd> to show this help</p>
+                <p>Press <kbd>Esc</kbd> to hide this help</p>
+            </div>
+        </div>
+    </div>
+    <div id="mdbook-body-container">
+        <!-- Work around some values being stored in localStorage wrapped in quotes -->
+        <script>
+            try {
+                let theme = localStorage.getItem('mdbook-theme');
+                let sidebar = localStorage.getItem('mdbook-sidebar');
+
+                if (theme.startsWith('"') && theme.endsWith('"')) {
+                    localStorage.setItem('mdbook-theme', theme.slice(1, theme.length - 1));
+                }
+
+                if (sidebar.startsWith('"') && sidebar.endsWith('"')) {
+                    localStorage.setItem('mdbook-sidebar', sidebar.slice(1, sidebar.length - 1));
+                }
+            } catch (e) { }
+        </script>
+
+        <!-- Set the theme before any content is loaded, prevents flash -->
+        <script>
+            const default_theme = window.matchMedia("(prefers-color-scheme: dark)").matches ? default_dark_theme : default_light_theme;
+            let theme;
+            try { theme = localStorage.getItem('mdbook-theme'); } catch(e) { }
+            if (theme === null || theme === undefined) { theme = default_theme; }
+            const html = document.documentElement;
+            html.classList.remove('light')
+            html.classList.add(theme);
+            html.classList.add("js");
+        </script>
+
+        <input type="checkbox" id="mdbook-sidebar-toggle-anchor" class="hidden">
+
+        <!-- Hide / unhide sidebar before it is displayed -->
+        <script>
+            let sidebar = null;
+            const sidebar_toggle = document.getElementById("mdbook-sidebar-toggle-anchor");
+            if (document.body.clientWidth >= 1080) {
+                try { sidebar = localStorage.getItem('mdbook-sidebar'); } catch(e) { }
+                sidebar = sidebar || 'visible';
+            } else {
+                sidebar = 'hidden';
+                sidebar_toggle.checked = false;
+            }
+            if (sidebar === 'visible') {
+                sidebar_toggle.checked = true;
+            } else {
+                html.classList.remove('sidebar-visible');
+            }
+        </script>
+
+        <nav id="mdbook-sidebar" class="sidebar" aria-label="Table of contents">
+            <!-- populated by js -->
+            <mdbook-sidebar-scrollbox class="sidebar-scrollbox"></mdbook-sidebar-scrollbox>
+            <noscript>
+                <iframe class="sidebar-iframe-outer" src="toc.html"></iframe>
+            </noscript>
+            <div id="mdbook-sidebar-resize-handle" class="sidebar-resize-handle">
+                <div class="sidebar-resize-indicator"></div>
+            </div>
+        </nav>
+
+        <div id="mdbook-page-wrapper" class="page-wrapper">
+
+            <div class="page">
+                <div id="mdbook-menu-bar-hover-placeholder"></div>
+                <div id="mdbook-menu-bar" class="menu-bar sticky">
+                    <div class="left-buttons">
+                        <label id="mdbook-sidebar-toggle" class="icon-button" for="mdbook-sidebar-toggle-anchor" title="Toggle Table of Contents" aria-label="Toggle Table of Contents" aria-controls="mdbook-sidebar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 448 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M0 96C0 78.3 14.3 64 32 64H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32C14.3 128 0 113.7 0 96zM0 256c0-17.7 14.3-32 32-32H416c17.7 0 32 14.3 32 32s-14.3 32-32 32H32c-17.7 0-32-14.3-32-32zM448 416c0 17.7-14.3 32-32 32H32c-17.7 0-32-14.3-32-32s14.3-32 32-32H416c17.7 0 32 14.3 32 32z"/></svg></span>
+                        </label>
+                        <button id="mdbook-theme-toggle" class="icon-button" type="button" title="Change theme" aria-label="Change theme" aria-haspopup="true" aria-expanded="false" aria-controls="mdbook-theme-list">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M371.3 367.1c27.3-3.9 51.9-19.4 67.2-42.9L600.2 74.1c12.6-19.5 9.4-45.3-7.6-61.2S549.7-4.4 531.1 9.6L294.4 187.2c-24 18-38.2 46.1-38.4 76.1L371.3 367.1zm-19.6 25.4l-116-104.4C175.9 290.3 128 339.6 128 400c0 3.9 .2 7.8 .6 11.6c1.8 17.5-10.2 36.4-27.8 36.4H96c-17.7 0-32 14.3-32 32s14.3 32 32 32H240c61.9 0 112-50.1 112-112c0-2.5-.1-5-.2-7.5z"/></svg></span>
+                        </button>
+                        <ul id="mdbook-theme-list" class="theme-popup" aria-label="Themes" role="menu">
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-default_theme">Auto</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-light">Light</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-rust">Rust</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-coal">Coal</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-navy">Navy</button></li>
+                            <li role="none"><button role="menuitem" class="theme" id="mdbook-theme-ayu">Ayu</button></li>
+                        </ul>
+                        <button id="mdbook-search-toggle" class="icon-button" type="button" title="Search (`/`)" aria-label="Toggle Searchbar" aria-expanded="false" aria-keyshortcuts="/ s" aria-controls="mdbook-searchbar">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M416 208c0 45.9-14.9 88.3-40 122.7L502.6 457.4c12.5 12.5 12.5 32.8 0 45.3s-32.8 12.5-45.3 0L330.7 376c-34.4 25.2-76.8 40-122.7 40C93.1 416 0 322.9 0 208S93.1 0 208 0S416 93.1 416 208zM208 352c79.5 0 144-64.5 144-144s-64.5-144-144-144S64 128.5 64 208s64.5 144 144 144z"/></svg></span>
+                        </button>
+                    </div>
+
+                    <h1 class="menu-title">OxiGuitar for Android</h1>
+
+                    <div class="right-buttons">
+                        <a href="print.html" title="Print this book" aria-label="Print this book">
+                            <span class=fa-svg id="print-button"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M128 0C92.7 0 64 28.7 64 64v96h64V64H354.7L384 93.3V160h64V93.3c0-17-6.7-33.3-18.7-45.3L400 18.7C388 6.7 371.7 0 354.7 0H128zM384 352v32 64H128V384 368 352H384zm64 32h32c17.7 0 32-14.3 32-32V256c0-35.3-28.7-64-64-64H64c-35.3 0-64 28.7-64 64v96c0 17.7 14.3 32 32 32H64v64c0 35.3 28.7 64 64 64H384c35.3 0 64-28.7 64-64V384zm-16-88c-13.3 0-24-10.7-24-24s10.7-24 24-24s24 10.7 24 24s-10.7 24-24 24z"/></svg></span>
+                        </a>
+                        <a href="https://github.com/mateusrdp/oxiguitar-mobile" title="Git repository" aria-label="Git repository">
+                            <span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 496 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M165.9 397.4c0 2-2.3 3.6-5.2 3.6-3.3.3-5.6-1.3-5.6-3.6 0-2 2.3-3.6 5.2-3.6 3-.3 5.6 1.3 5.6 3.6zm-31.1-4.5c-.7 2 1.3 4.3 4.3 4.9 2.6 1 5.6 0 6.2-2s-1.3-4.3-4.3-5.2c-2.6-.7-5.5.3-6.2 2.3zm44.2-1.7c-2.9.7-4.9 2.6-4.6 4.9.3 2 2.9 3.3 5.9 2.6 2.9-.7 4.9-2.6 4.6-4.6-.3-1.9-3-3.2-5.9-2.9zM244.8 8C106.1 8 0 113.3 0 252c0 110.9 69.8 205.8 169.5 239.2 12.8 2.3 17.3-5.6 17.3-12.1 0-6.2-.3-40.4-.3-61.4 0 0-70 15-84.7-29.8 0 0-11.4-29.1-27.8-36.6 0 0-22.9-15.7 1.6-15.4 0 0 24.9 2 38.6 25.8 21.9 38.6 58.6 27.5 72.9 20.9 2.3-16 8.8-27.1 16-33.7-55.9-6.2-112.3-14.3-112.3-110.5 0-27.5 7.6-41.3 23.6-58.9-2.6-6.5-11.1-33.3 2.6-67.9 20.9-6.5 69 27 69 27 20-5.6 41.5-8.5 62.8-8.5s42.8 2.9 62.8 8.5c0 0 48.1-33.6 69-27 13.7 34.7 5.2 61.4 2.6 67.9 16 17.7 25.8 31.5 25.8 58.9 0 96.5-58.9 104.2-114.8 110.5 9.2 7.9 17 22.9 17 46.4 0 33.7-.3 75.4-.3 83.6 0 6.5 4.6 14.4 17.3 12.1C428.2 457.8 496 362.9 496 252 496 113.3 383.5 8 244.8 8zM97.2 352.9c-1.3 1-1 3.3.7 5.2 1.6 1.6 3.9 2.3 5.2 1 1.3-1 1-3.3-.7-5.2-1.6-1.6-3.9-2.3-5.2-1zm-10.8-8.1c-.7 1.3.3 2.9 2.3 3.9 1.6 1 3.6.7 4.3-.7.7-1.3-.3-2.9-2.3-3.9-2-.6-3.6-.3-4.3.7zm32.4 35.6c-1.6 1.3-1 4.3 1.3 6.2 2.3 2.3 5.2 2.6 6.5 1 1.3-1.3.7-4.3-1.3-6.2-2.2-2.3-5.2-2.6-6.5-1zm-11.4-14.7c-1.6 1-1.6 3.6 0 5.9 1.6 2.3 4.3 3.3 5.6 2.3 1.6-1.3 1.6-3.9 0-6.2-1.4-2.3-4-3.3-5.6-2z"/></svg></span>
+                        </a>
+
+                    </div>
+                </div>
+
+                <div id="mdbook-search-wrapper" class="hidden">
+                    <form id="mdbook-searchbar-outer" class="searchbar-outer">
+                        <div class="search-wrapper">
+                            <input type="search" id="mdbook-searchbar" name="searchbar" placeholder="Search this book ..." aria-controls="mdbook-searchresults-outer" aria-describedby="searchresults-header">
+                            <div class="spinner-wrapper">
+                                <span class=fa-svg id="fa-spin"><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M304 48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zm0 416c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM48 304c26.5 0 48-21.5 48-48s-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48zm464-48c0-26.5-21.5-48-48-48s-48 21.5-48 48s21.5 48 48 48s48-21.5 48-48zM142.9 437c18.7-18.7 18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zm0-294.2c18.7-18.7 18.7-49.1 0-67.9S93.7 56.2 75 75s-18.7 49.1 0 67.9s49.1 18.7 67.9 0zM369.1 437c18.7 18.7 49.1 18.7 67.9 0s18.7-49.1 0-67.9s-49.1-18.7-67.9 0s-18.7 49.1 0 67.9z"/></svg></span>
+                            </div>
+                        </div>
+                    </form>
+                    <div id="mdbook-searchresults-outer" class="searchresults-outer hidden">
+                        <div id="mdbook-searchresults-header" class="searchresults-header"></div>
+                        <ul id="mdbook-searchresults">
+                        </ul>
+                    </div>
+                </div>
+
+                <!-- Apply ARIA attributes after the sidebar and the sidebar toggle button are added to the DOM -->
+                <script>
+                    document.getElementById('mdbook-sidebar-toggle').setAttribute('aria-expanded', sidebar === 'visible');
+                    document.getElementById('mdbook-sidebar').setAttribute('aria-hidden', sidebar !== 'visible');
+                    Array.from(document.querySelectorAll('#mdbook-sidebar a')).forEach(function(link) {
+                        link.setAttribute('tabIndex', sidebar === 'visible' ? 0 : -1);
+                    });
+                </script>
+
+                <div id="mdbook-content" class="content">
+                    <main>
+                        <h1 id="oxiguitar-for-android"><a class="header" href="#oxiguitar-for-android">OxiGuitar for Android</a></h1>
+<p>Reads Guitar Pro and MIDI files on a tablet or a phone, and is made for the music stand. The page scrolls by itself, the screen stays on, several tracks can be seen at once, and there is a mode for eInk screens. It plays the song too, and a pencil lets you make small changes before a show.</p>
+<p><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/tablet.png" alt="A turned tablet that scrolls by itself, with every button in one bar"><span class="img-wrapper"><img src="images/tablet.png" alt="A turned tablet that scrolls by itself, with every button in one bar"></span></label></p>
+<p>It is part of <a href="https://mateusrdp.github.io/oxiguitar/">OxiGuitar</a>, the free tablature editor for Windows, macOS and Linux. Write on the desktop and read here: both open the same files with the same code.</p>
+<p>It asks for no permission, not even the internet. It sends nothing, downloads nothing, and has nothing of Google’s in it.</p>
+<ul>
+<li><a href="#installing">Installing</a>, by hand or with an app that also brings the updates.</li>
+<li><a href="#reading">Reading</a> and playing.</li>
+<li><a href="#editing">Editing</a> and saving.</li>
+<li><a href="#adding-sounds">Adding sounds</a> of your own.</li>
+</ul>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="installing"><a class="header" href="#installing">Installing</a></h1>
+<p>You need Android 8 or later and a 64-bit ARM processor, which nearly every tablet and phone of the last years has.</p>
+<p>The app isn’t in the Play Store, and its developer isn’t registered with Google. So Android asks you to confirm that you want it. How depends on your device:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Your device</th><th>What to do</th></tr>
+</thead>
+<tbody>
+<tr><td>It installs the app after “Allow from this source”</td><td>Nothing more</td></tr>
+<tr><td>It says that the developer isn’t verified</td><td><a href="#when-android-says-that-the-developer-isnt-verified">Allow such apps once</a>, or <a href="#from-a-computer-with-adb">install from a computer</a></td></tr>
+<tr><td>It has no Google services, such as LineageOS</td><td>Nothing more</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="by-hand"><a class="header" href="#by-hand">By hand</a></h2>
+<ol>
+<li>On the device, open the <a href="https://github.com/mateusrdp/oxiguitar-mobile/releases/latest">newest release</a> and download the file that ends in <code>arm64-v8a.apk</code>.</li>
+<li>Open it from the browser’s downloads.</li>
+<li>The first time, Android says that the browser may not install apps. Tap <strong>Settings</strong>, turn on <strong>Allow from this source</strong> and go back.</li>
+<li>Tap <strong>Install</strong>.</li>
+</ol>
+<p>For an update, do the same again. The new version goes over the old one, and your songs and unsaved changes stay. Don’t remove the old one first: that deletes them.</p>
+<h2 id="with-obtainium"><a class="header" href="#with-obtainium">With Obtainium</a></h2>
+<p><a href="https://obtainium.imranr.dev/">Obtainium</a> is a free app that installs apps from where they are published and tells you about new versions.</p>
+<ol>
+<li>Install Obtainium from its <a href="https://github.com/ImranR98/Obtainium/releases/latest">releases page</a>.</li>
+<li>On the device, tap <strong><a href="https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/mateusrdp/oxiguitar-mobile">Add OxiGuitar to Obtainium</a></strong>, then <strong>Add</strong>.</li>
+<li>Tap <strong>Install</strong>. The first time, Android asks you to allow Obtainium to install apps.</li>
+</ol>
+<p>If the link does nothing, open Obtainium, tap <strong>Add app</strong> and give it this address:</p>
+<pre><code class="language-text">https://github.com/mateusrdp/oxiguitar-mobile
+</code></pre>
+<h2 id="when-android-says-that-the-developer-isnt-verified"><a class="header" href="#when-android-says-that-the-developer-isnt-verified">When Android says that the developer isn’t verified</a></h2>
+<p>Google wants every developer to register with it, by name. From 2027 on, devices with its services refuse apps from those who don’t, all over the world. You can allow them, once. It takes a day:</p>
+<ol>
+<li>Turn on the developer options: in <strong>Settings</strong>, <strong>About phone</strong> or <strong>About tablet</strong>, tap <strong>Build number</strong> seven times. Some makers put it elsewhere.</li>
+<li>Open <strong>Settings</strong>, <strong>System</strong>, <strong>Developer options</strong> and turn on <strong>Allow apps from unverified developers</strong>.</li>
+<li>Android asks whether somebody is talking you into this. Scammers do that. If a stranger on the phone sent you here, stop.</li>
+<li>Restart the device, as it asks.</li>
+<li>Wait 24 hours, open the same setting again and confirm with your finger, your face or your PIN.</li>
+<li>Choose <strong>indefinitely</strong>. With seven days, updates stop working after them.</li>
+<li>Install the app as above, and tap <strong>Install anyway</strong> when Android warns you.</li>
+</ol>
+<p>Leave the setting on. Without it, updates fail too.</p>
+<p>These are <a href="https://support.google.com/android/answer/17588095">Google’s own steps</a>. The words can differ on your device.</p>
+<h2 id="from-a-computer-with-adb"><a class="header" href="#from-a-computer-with-adb">From a computer, with adb</a></h2>
+<p><code>adb</code> is Android’s tool for developers. What it installs needs no registration and no waiting, and works on every device.</p>
+<ol>
+<li>Install <code>adb</code>. On Debian and Ubuntu: <code>sudo apt install adb</code>. For Windows and macOS it is in Google’s <a href="https://developer.android.com/tools/releases/platform-tools">platform tools</a>.</li>
+<li>On the device, turn on the developer options, as in the first step above, and in them <strong>USB debugging</strong>.</li>
+<li>Connect the device with a cable, and allow the computer on its screen.</li>
+<li>Download the APK on the computer and install it:</li>
+</ol>
+<pre><code class="language-sh">adb install -r oxiguitar-*-arm64-v8a.apk
+</code></pre>
+<p>The same command installs an update. Turn USB debugging off again when you are done.</p>
+<h2 id="is-it-the-real-one"><a class="header" href="#is-it-the-real-one">Is it the real one?</a></h2>
+<p>Every release is signed with the same key, and Android takes an update only when it is. For the first install you can check it yourself. This is the SHA-256 fingerprint of the certificate:</p>
+<pre><code class="language-text">not made yet
+</code></pre>
+<p><a href="https://github.com/soupslurpr/AppVerifier">AppVerifier</a>, a free app, shows the fingerprint of any app on the device. On a computer, <code>apksigner</code>, from Android’s build tools (<code>sudo apt install apksigner</code>), prints the same digits without the colons:</p>
+<pre><code class="language-sh">apksigner verify --print-certs oxiguitar-*-arm64-v8a.apk
+</code></pre>
+<p>If it is another one, don’t install it.</p>
+<h2 id="removing-it"><a class="header" href="#removing-it">Removing it</a></h2>
+<p>As any other app. Its copies of your songs, and changes you haven’t saved, go with it. Files you opened or saved elsewhere stay.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="reading"><a class="header" href="#reading">Reading</a></h1>
+<p>No button has a word on it, so this page names them by their icons. They are in one bar at the bottom, or at the right of a phone that is turned. A large tablet shows them all. Where they don’t fit, those for the screen and for practice are in a second bar, which these two open:</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/screen.svg" alt="screen"><span class="img-wrapper"><img src="images/icons/screen.svg" alt="screen"></span></label></td><td>The bar for the screen</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/practice.svg" alt="practice"><span class="img-wrapper"><img src="images/icons/practice.svg" alt="practice"></span></label></td><td>The bar for practice</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="opening-a-song"><a class="header" href="#opening-a-song">Opening a song</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/folder.svg" alt="folder"><span class="img-wrapper"><img src="images/icons/folder.svg" alt="folder"></span></label></td><td>The last eight songs, and a button to open a file</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/tracks.svg" alt="tracks"><span class="img-wrapper"><img src="images/icons/tracks.svg" alt="tracks"></span></label></td><td>The tracks of the song</td></tr>
+</tbody>
+</table>
+</div>
+<p>It opens Guitar Pro 3 to 8 (<code>.gp3</code>, <code>.gp4</code>, <code>.gp5</code>, <code>.gpx</code>, <code>.gp</code>) and MIDI files. You can also open a file with OxiGuitar from another app, such as a file manager.</p>
+<p>A song in the list opens where you left it, even when its file is gone: the app keeps a copy.</p>
+<p>In the list of tracks, tap a name to see that track alone. Tap the box beside it to add it to the page, or to take it away. Each song remembers its tracks.</p>
+<h2 id="the-page"><a class="header" href="#the-page">The page</a></h2>
+<p>Scroll with a finger, and pinch for larger or smaller music.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/page.svg" alt="page"><span class="img-wrapper"><img src="images/icons/page.svg" alt="page"></span></label></td><td>Sheets of paper, or one long page as wide as the screen</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/moon.svg" alt="moon"><span class="img-wrapper"><img src="images/icons/moon.svg" alt="moon"></span></label></td><td>A dark page</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/cup.svg" alt="cup"><span class="img-wrapper"><img src="images/icons/cup.svg" alt="cup"></span></label></td><td>Keeps the screen on while a song is open. It is on at first</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/ink-off.svg" alt="ink-off"><span class="img-wrapper"><img src="images/icons/ink-off.svg" alt="ink-off"></span></label></td><td>For eInk screens: in colour, in black on white, or off</td></tr>
+</tbody>
+</table>
+</div>
+<p>On an eInk screen nothing moves by itself. A drag turns the page and keeps one line of the last one, and the line of music that plays has a mark at the edge.</p>
+<h2 id="on-stage"><a class="header" href="#on-stage">On stage</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/scroll.svg" alt="scroll"><span class="img-wrapper"><img src="images/icons/scroll.svg" alt="scroll"></span></label></td><td>Scrolls by itself, without a sound. Again to stop</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/play.svg" alt="play"><span class="img-wrapper"><img src="images/icons/play.svg" alt="play"></span></label></td><td>Plays the song. Again to pause</td></tr>
+</tbody>
+</table>
+</div>
+<p>Scrolling follows the song’s own tempo and repeats, and turns the page while the next line can still be read. A backing track in another app goes on meanwhile.</p>
+<p>Tap the page to move to another place. The sound stops for a call, when the headphones are unplugged, and when you leave the app or the screen turns off.</p>
+<h2 id="practising"><a class="header" href="#practising">Practising</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/loop.svg" alt="loop"><span class="img-wrapper"><img src="images/icons/loop.svg" alt="loop"></span></label></td><td>Repeats a part. Drag its two ends</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/count-in.svg" alt="count-in"><span class="img-wrapper"><img src="images/icons/count-in.svg" alt="count-in"></span></label></td><td>Counts a bar before it starts</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/metronome.svg" alt="metronome"><span class="img-wrapper"><img src="images/icons/metronome.svg" alt="metronome"></span></label></td><td>Clicks along</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/minus.svg" alt="minus"><span class="img-wrapper"><img src="images/icons/minus.svg" alt="minus"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/plus.svg" alt="plus"><span class="img-wrapper"><img src="images/icons/plus.svg" alt="plus"></span></label></td><td>Slower and faster, from 25 to 200 %. Tap the number for the song’s own speed</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/sounds.svg" alt="sounds"><span class="img-wrapper"><img src="images/icons/sounds.svg" alt="sounds"></span></label></td><td><a href="#adding-sounds">Your own sounds</a></td></tr>
+</tbody>
+</table>
+</div>
+<p>Speed, loop and count-in work for scrolling too.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="editing"><a class="header" href="#editing">Editing</a></h1>
+<p>Made for small changes before a show. For more than that there is OxiGuitar on the desktop.</p>
+<p><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/editor.png" alt="The editor on a tablet: the caret on a chord, with the tools and the frets under the page"><span class="img-wrapper"><img src="images/editor.png" alt="The editor on a tablet: the caret on a chord, with the tools and the frets under the page"></span></label></p>
+<p><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/pencil.svg" alt="pencil"><span class="img-wrapper"><img src="images/icons/pencil.svg" alt="pencil"></span></label> turns editing on and off. Without it nothing can change a song. It doesn’t work while the song plays or scrolls.</p>
+<h2 id="notes"><a class="header" href="#notes">Notes</a></h2>
+<p>Tap a string at a beat to put the caret there. Then tap a number in the strip at the bottom to write that fret, and you hear it. The caret stays, so for a chord you go on with the next string. The strip scrolls to the higher frets. On a drum track its numbers are those of the kit’s drums and cymbals.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/delete.svg" alt="delete"><span class="img-wrapper"><img src="images/icons/delete.svg" alt="delete"></span></label></td><td>Deletes the note, or a rest with its time</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/undo.svg" alt="undo"><span class="img-wrapper"><img src="images/icons/undo.svg" alt="undo"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/redo.svg" alt="redo"><span class="img-wrapper"><img src="images/icons/redo.svg" alt="redo"></span></label></td><td>Undo and redo</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/left.svg" alt="left"><span class="img-wrapper"><img src="images/icons/left.svg" alt="left"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/right.svg" alt="right"><span class="img-wrapper"><img src="images/icons/right.svg" alt="right"></span></label></td><td>The beat before and the next. After the last bar, the right one adds a bar</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/up.svg" alt="up"><span class="img-wrapper"><img src="images/icons/up.svg" alt="up"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/down.svg" alt="down"><span class="img-wrapper"><img src="images/icons/down.svg" alt="down"></span></label></td><td>The string above and below</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="rhythm-and-effects"><a class="header" href="#rhythm-and-effects">Rhythm and effects</a></h2>
+<p>A tablet shows these at once. On a phone, the button at the end of the strip opens them in a row that scrolls.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/longer.svg" alt="longer"><span class="img-wrapper"><img src="images/icons/longer.svg" alt="longer"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/shorter.svg" alt="shorter"><span class="img-wrapper"><img src="images/icons/shorter.svg" alt="shorter"></span></label></td><td>A longer and a shorter note</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/dot.svg" alt="dot"><span class="img-wrapper"><img src="images/icons/dot.svg" alt="dot"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/triplet.svg" alt="triplet"><span class="img-wrapper"><img src="images/icons/triplet.svg" alt="triplet"></span></label></td><td>A dot, and a triplet</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/rest.svg" alt="rest"><span class="img-wrapper"><img src="images/icons/rest.svg" alt="rest"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/tie.svg" alt="tie"><span class="img-wrapper"><img src="images/icons/tie.svg" alt="tie"></span></label></td><td>A rest, and a tie</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/hammer.svg" alt="hammer"><span class="img-wrapper"><img src="images/icons/hammer.svg" alt="hammer"></span></label></td><td>Hammer-on or pull-off</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/slide.svg" alt="slide"><span class="img-wrapper"><img src="images/icons/slide.svg" alt="slide"></span></label></td><td>Slide</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/bend.svg" alt="bend"><span class="img-wrapper"><img src="images/icons/bend.svg" alt="bend"></span></label></td><td>Bend: a tone, then a semitone, then none</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/mute.svg" alt="mute"><span class="img-wrapper"><img src="images/icons/mute.svg" alt="mute"></span></label></td><td>Palm mute</td></tr>
+</tbody>
+</table>
+</div>
+<h2 id="many-beats-at-once"><a class="header" href="#many-beats-at-once">Many beats at once</a></h2>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/select.svg" alt="select"><span class="img-wrapper"><img src="images/icons/select.svg" alt="select"></span></label></td><td>Selects the bar, with two ends to drag</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/cut.svg" alt="cut"><span class="img-wrapper"><img src="images/icons/cut.svg" alt="cut"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/copy.svg" alt="copy"><span class="img-wrapper"><img src="images/icons/copy.svg" alt="copy"></span></label> <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/paste.svg" alt="paste"><span class="img-wrapper"><img src="images/icons/paste.svg" alt="paste"></span></label></td><td>Cut, copy and paste, also into another song</td></tr>
+</tbody>
+</table>
+</div>
+<p>Rhythm, effects and Delete then go for everything that is selected.</p>
+<h2 id="saving"><a class="header" href="#saving">Saving</a></h2>
+<p>Your changes are kept in the app as you make them, even when the battery dies. A pencil in the list of songs marks those that are in no file yet.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/save.svg" alt="save"><span class="img-wrapper"><img src="images/icons/save.svg" alt="save"></span></label></td><td>Saves to a file. On a phone it is under the list of songs</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/revert.svg" alt="revert"><span class="img-wrapper"><img src="images/icons/revert.svg" alt="revert"></span></label></td><td>Back to the song as its file is, under the list of songs. You can undo that</td></tr>
+</tbody>
+</table>
+</div>
+<p>If the file’s format can’t hold something, the app says what before you save, and offers Guitar Pro 7’s format (<code>.gp</code>) when that holds more. Guitar Pro 3, 4 and 6 files can only be saved as <code>.gp</code>.</p>
+<p>If you use OxiGuitar on the desktop, a song may have a second file beside it that ends in <code>.oxg</code>. The app doesn’t see that one and leaves it as it is. After you added or removed bars here, what it holds may be at other bars there.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="adding-sounds"><a class="header" href="#adding-sounds">Adding sounds</a></h1>
+<p>The app plays every instrument with a small sound set of its own. You can give it better ones, for all instruments or only for some.</p>
+<p>It takes SoundFonts (<code>.sf2</code>, <code>.sf3</code>), DLS files and SFZ instruments. An SFZ instrument is a folder: a small <code>.sfz</code> file and the recordings it plays. The app downloads nothing itself, so first put the set on the device: with the browser, unpacked if it came in a zip, or from your computer with a cable.</p>
+<p><a href="https://mateusrdp.github.io/oxiguitar-bettersounds-soundfonts/">Better sounds</a> fetches free ones that sound good, for the desktop. Each gets a folder of its own under OxiGuitar’s <code>soundfonts</code> folder there, and you can copy that folder to the device. Start with a small one.</p>
+<ol>
+<li>Open the bar for practice <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/practice.svg" alt="practice"><span class="img-wrapper"><img src="images/icons/practice.svg" alt="practice"></span></label> and tap <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/sounds.svg" alt="sounds"><span class="img-wrapper"><img src="images/icons/sounds.svg" alt="sounds"></span></label>.</li>
+<li>Tap <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/file.svg" alt="file"><span class="img-wrapper"><img src="images/icons/file.svg" alt="file"></span></label> for a single file, or <label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/folder-add.svg" alt="folder-add"><span class="img-wrapper"><img src="images/icons/folder-add.svg" alt="folder-add"></span></label> for a folder with an SFZ instrument, and pick it. It is copied into the app, which can take a while. Leave the app open until it is in the list.</li>
+<li>Under its name, tap what it is to play:</li>
+</ol>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th></th><th></th></tr>
+</thead>
+<tbody>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/acoustic.svg" alt="acoustic"><span class="img-wrapper"><img src="images/icons/acoustic.svg" alt="acoustic"></span></label></td><td>Acoustic guitars</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/electric.svg" alt="electric"><span class="img-wrapper"><img src="images/icons/electric.svg" alt="electric"></span></label></td><td>Electric guitars</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/bass.svg" alt="bass"><span class="img-wrapper"><img src="images/icons/bass.svg" alt="bass"></span></label></td><td>Basses</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/drums.svg" alt="drums"><span class="img-wrapper"><img src="images/icons/drums.svg" alt="drums"></span></label></td><td>Drums</td></tr>
+<tr><td><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/other.svg" alt="other"><span class="img-wrapper"><img src="images/icons/other.svg" alt="other"></span></label></td><td>Everything else</td></tr>
+</tbody>
+</table>
+</div>
+<p><label class="checkbox-label"><input class="checkbox-img" type="checkbox"><img src="images/icons/bin.svg" alt="bin"><span class="img-wrapper"><img src="images/icons/bin.svg" alt="bin"></span></label> removes a set again. The one the app comes with stays.</p>
+<p>A large SFZ instrument is kept whole in memory and may be too much for the device. If the app closes when you play, open it again: it goes back to the sounds it had before.</p>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="features-and-their-tests"><a class="header" href="#features-and-their-tests">Features and their tests</a></h1>
+<p>Every feature of this repository and the tests that check it.
+<code>python3 scripts/test-all.py</code> runs them and checks that every row names a
+test that exists. A new feature or plugin comes with its tests and a row
+here, in the same pull request. How the Tests column is written, and what
+goes into <code>tests/suite.json</code>, is on the Testing page of OxiGuitar’s manual
+(docs/manual/src/testing.md in the OxiGuitar repository).</p>
+<p>What only a phone has (the file picker, two fingers, turning the phone) is
+tried on emulators in CI, by <code>scripts/try-on-emulator.py</code>. It presses every
+button there too.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Feature</th><th>Tests</th></tr>
+</thead>
+<tbody>
+<tr><td>Opens Guitar Pro 3 to 8 files (.gp3, .gp4, .gp5, .gpx, .gp), through the desktop’s own plugins</td><td><code>opens_guitar_pro_3</code>, <code>opens_guitar_pro_4</code>, <code>opens_guitar_pro_5</code>, <code>opens_guitar_pro_6</code>, <code>opens_guitar_pro_7_and_8</code>, <code>every_corpus_file_opens_is_saved_and_plays</code></td></tr>
+<tr><td>Opens MIDI files (.mid, .midi, .kar, .rmi)</td><td><code>opens_midi_files</code></td></tr>
+<tr><td>Opens a file whatever another app called it, and says why when it can’t</td><td><code>a_file_with_the_wrong_name_still_opens</code>, <code>says_why_a_file_does_not_open</code></td></tr>
+<tr><td>Opens a file from the file picker or another app, also before the app has started</td><td><code>a_file_given_before_the_window_waits_for_it</code></td></tr>
+<tr><td>The page as wide as the screen, drawn in tiles around what is in sight</td><td><code>a_page_is_engraved_and_its_tiles_drawn</code>, <code>only_the_newest_request_counts</code>, <code>visible_tiles_centre_first_and_skip_gaps</code></td></tr>
+<tr><td>On a tablet the music is about as large as in print and every button that has room is in one bar, upright or turned</td><td><code>a_tablet_has_music_and_buttons_for_arms_length</code></td></tr>
+<tr><td>Pinch to zoom: the bars flow again at the new size, at the same place in the song</td><td><code>a_pinch_zooms_and_is_not_a_tap</code>, <code>a_new_layout_keeps_the_place_in_the_song</code>, <code>the_top_of_the_song_stays_the_top</code></td></tr>
+<tr><td>One track, or several at once, chosen from a list: tablature where the track has one, else the staff. A song keeps its choice</td><td><code>several_tracks_are_shown_at_once_and_remembered</code>, <code>a_page_shows_its_tracks_on_paper_or_on_one_long_sheet</code>, <code>every_layout_and_track_keeps_the_place_in_the_song</code>, <code>a_track_without_a_name_goes_by_its_number</code></td></tr>
+<tr><td>Two layouts: one long page as wide as the screen, or sheets of paper</td><td><code>a_page_shows_its_tracks_on_paper_or_on_one_long_sheet</code>, <code>every_layout_and_track_keeps_the_place_in_the_song</code>, <code>the_place_counts_the_sheets_above</code></td></tr>
+<tr><td>A dark page</td><td><code>a_page_is_engraved_and_its_tiles_drawn</code>, <code>the_dark_page_and_the_layout_stay_for_the_next_time</code></td></tr>
+<tr><td>The screen stays on while a song is open, playing or not, unless that is switched off; it always does while a song plays</td><td><code>the_screen_stays_on_with_a_song_unless_it_is_switched_off</code></td></tr>
+<tr><td>A mode for eInk screens, in colour or in black on white, dark or light. Nothing moves by itself: a drag turns the page when the finger lifts, keeping one line, and a pinch zooms once. A new page appears whole, in one change. Android’s own signs stay readable on the light page</td><td><code>an_eink_page_turns_at_once_when_the_finger_lifts</code>, <code>an_eink_page_zooms_once_the_fingers_lift</code>, <code>a_page_turned_by_hand_keeps_one_line</code>, <code>the_eink_mode_goes_off_again_and_is_remembered</code></td></tr>
+<tr><td>In black on white, colours of the file’s own are left out and grey is only at the edges of what is drawn</td><td><code>a_monochrome_page_has_no_colour_but_the_edges_grey</code></td></tr>
+<tr><td>While a song plays or scrolls on an eInk screen, the line of music is marked; the app wakes up once for each line and draws nothing between them</td><td><code>an_eink_page_follows_the_song_line_by_line_and_sleeps_between</code>, <code>says_when_the_next_line_of_music_comes</code></td></tr>
+<tr><td>The layout, the zoom, the dark page, the eInk mode and whether the screen stays on are remembered</td><td><code>the_look_of_the_page_is_remembered</code>, <code>the_dark_page_and_the_layout_stay_for_the_next_time</code>, <code>a_damaged_settings_file_is_left_alone</code></td></tr>
+<tr><td>Every button, row of buttons and list can be put away; Back closes a list</td><td><code>everything_over_the_page_can_be_put_away</code></td></tr>
+<tr><td>The last eight songs in a list, by title, each opening where it was left: as its file now is or, when that is gone, from the app’s own copy</td><td><code>recent_songs_open_from_their_copies_where_they_were_left</code>, <code>a_recent_file_is_read_again_or_opens_from_its_copy</code>, <code>a_file_is_known_by_its_address_or_by_what_is_in_it</code>, <code>only_a_few_songs_are_remembered</code>, <code>a_song_without_a_title_goes_by_its_file</code>, <code>songs_with_one_title_go_by_their_files</code></td></tr>
+<tr><td>Plays with nothing added: every instrument and the drums, with the MIDI plugin and a sound set the app comes with</td><td><code>plays_every_track_with_the_sounds_the_app_comes_with</code>, <code>a_song_is_made_ready_once_and_the_output_opens_for_it</code></td></tr>
+<tr><td>Play and pause from one button. The cursor follows the audio clock: it shows the beat that is heard</td><td><code>plays_from_the_beat_that_was_tapped_and_pauses_where_it_is</code>, <code>the_line_moves_with_the_time_between_columns</code>, <code>the_beat_heard_is_boxed_across_its_system</code>, <code>the_song_ends_and_plays_again_from_its_start</code></td></tr>
+<tr><td>A tap on the page moves there, playing or not</td><td><code>plays_from_the_beat_that_was_tapped_and_pauses_where_it_is</code>, <code>the_cursor_waits_for_the_sound_after_a_jump</code></td></tr>
+<tr><td>Scrolls by itself, from one button that is also its pause: as while it plays, with the song’s tempos and repeats, the loop, the speed and the count-in, but without a sound. Nothing of the player is loaded and other apps’ sound goes on</td><td><code>scrolls_by_itself_without_a_sound</code>, <code>scrolls_through_repeats_and_tempos_and_ends</code>, <code>scrolling_pauses_in_the_pass_of_a_repeat_it_was_in</code>, <code>scrolling_counts_in_and_takes_the_speed_and_the_loop</code></td></tr>
+<tr><td>Playing and scrolling go on from each other’s place, one at a time</td><td><code>playing_and_scrolling_take_over_from_each_other</code></td></tr>
+<tr><td>The page turns with the music, with the next line in sight, unless the user looks elsewhere</td><td><code>the_page_turns_with_the_music_unless_the_user_looks_elsewhere</code>, <code>the_page_turns_only_near_an_edge</code></td></tr>
+<tr><td>Loop: the cursor’s line of music, or the one at the top of the page, with two ends to drag</td><td><code>a_loop_starts_as_a_line_and_its_ends_can_be_dragged</code></td></tr>
+<tr><td>Speed from 25 to 200 %, in steps of 5; a tap on the number is back to 100</td><td><code>plays_slower_and_faster</code></td></tr>
+<tr><td>Count-in and metronome</td><td><code>counts_in_and_clicks_with_the_music</code></td></tr>
+<tr><td>Sound sets the user adds, a SoundFont file or a folder with SFZ instruments, each picked for acoustic or electric guitars, basses, drums or the rest, and removed again</td><td><code>sets_are_added_listed_and_removed</code>, <code>a_set_is_picked_for_a_kind_of_instrument</code>, <code>a_sound_set_is_added_picked_and_removed_while_a_song_plays</code>, <code>plays_an_sfz_instrument_where_it_is_picked</code></td></tr>
+<tr><td>Sounds too big for the device’s memory are taken back at the next start</td><td><code>sounds_that_ended_the_app_are_not_loaded_again</code></td></tr>
+<tr><td>The output is open only while something sounds, and stops when the app is left or the screen is turned off</td><td><code>the_output_closes_once_the_last_notes_have_rung_out</code>, <code>leaving_or_opening_another_song_stops_the_sound</code></td></tr>
+<tr><td>A call, another player and unplugged headphones stop the sound; it isn’t started again by itself</td><td><code>sounds_only_while_the_system_lets_it</code></td></tr>
+<tr><td>Headphones that are plugged in take the sound over</td><td><code>the_sound_goes_on_through_another_output</code></td></tr>
+<tr><td>Coming back, also after the system ended the app, shows the same song, tracks and place</td><td><code>coming_back_shows_the_same_song_at_the_same_place</code>, <code>a_song_that_never_came_back_is_not_tried_at_every_start</code></td></tr>
+<tr><td>Editing, with the pencil: a tap puts the caret on a string and a beat, of whichever voice is there, and playing goes on from it. With the pencil off a tap changes nothing, and the other buttons stay where they are</td><td><code>only_with_the_pencil_a_tap_puts_a_caret_on_a_string_and_a_beat</code>, <code>a_tap_finds_the_beat_and_the_string_in_every_voice</code>, <code>the_caret_starts_at_the_beat_that_sounds</code>, <code>the_pencil_starts_at_what_is_seen_and_leaves_the_other_buttons_where_they_are</code></td></tr>
+<tr><td>Undo and redo, without a limit, also after the pencil was put down</td><td><code>a_change_is_undone_and_redone_and_only_its_line_is_drawn_again</code></td></tr>
+<tr><td>Nothing is changed while a song plays or scrolls</td><td><code>nothing_is_changed_while_the_song_goes_on</code></td></tr>
+<tr><td>A change draws only what it changed; on an eInk screen it is one new picture</td><td><code>a_changed_note_leaves_the_rest_of_the_page_as_it_was</code>, <code>a_changed_page_is_drawn_as_a_new_one_would_be</code>, <code>on_an_eink_screen_a_change_is_one_new_picture</code></td></tr>
+<tr><td>One press on a strip of frets writes a note on the caret’s string; the caret stays, so a chord is a few presses. On a drum track the strip has the numbers of the kit’s elements</td><td><code>one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord</code>, <code>the_strip_offers_what_the_caret_can_take</code></td></tr>
+<tr><td>A note that is written is heard, with the others of its beat and at the tempo of its place, but not while the system lets the app make no sound</td><td><code>one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord</code>, <code>notes_written_faster_than_the_sound_gets_ready_are_heard</code>, <code>a_beat_alone_has_the_tempo_of_its_place</code>, <code>a_note_is_written_in_silence_during_a_call</code></td></tr>
+<tr><td>An edited song keeps its instruments: only its notes are made ready again</td><td><code>an_edited_song_keeps_its_instruments</code>, <code>a_changed_song_keeps_its_instruments_and_the_output</code></td></tr>
+<tr><td>The strip scrolls, by the finger or on an eInk screen by as many as are seen, and can be put away</td><td><code>the_strip_scrolls_and_can_be_put_away</code></td></tr>
+<tr><td>Rhythm: a longer or shorter note, a dot, a triplet, a rest, a tie, and deleting a note or a rest</td><td><code>rhythm_is_changed_at_the_caret</code>, <code>what_is_deleted_depends_on_where_the_caret_is</code></td></tr>
+<tr><td>Arrows move the caret by beats and by strings, which are too close together for a thumb, and add bars after the last</td><td><code>arrows_go_on_and_add_bars_at_the_end</code></td></tr>
+<tr><td>A tablet shows every tool at once, upright or turned; a phone opens a row of them, which scrolls</td><td><code>a_tablet_shows_every_tool_at_once_and_a_phone_opens_a_row</code></td></tr>
+<tr><td>What is being edited stays in sight, however the page changes</td><td><code>what_is_edited_stays_in_sight</code></td></tr>
+<tr><td>Selecting beats: the caret’s bar, or the bars of the loop, with two ends to drag to any beat, also over many bars. Rhythm, a rest and Delete then go for all of them</td><td><code>beats_are_selected_with_two_ends_to_drag</code>, <code>a_tool_goes_for_all_that_is_selected</code></td></tr>
+<tr><td>Cut, copy and paste, of what is selected or of the caret’s beat, also into another song</td><td><code>cut_copy_and_paste_beats</code>, <code>what_was_copied_can_be_pasted_into_another_song</code></td></tr>
+<tr><td>Effects: hammer-on or pull-off, a slide, a bend by a tone or a semitone, and palm mute, on the caret’s note or on all that is selected. A bend and a palm mute are heard at once</td><td><code>effects_go_on_the_note_and_off_again</code></td></tr>
+<tr><td>Work is kept in the app’s own folder after every change, and is there again after Android ended the app, after another song and after an update of the app. A pencil in the list marks the songs with changes that are in no file; they stay in the list however many are opened later</td><td><code>changes_are_kept_as_they_are_made_and_are_there_at_the_next_start</code>, <code>a_song_as_its_file_again_is_not_kept</code>, <code>a_song_with_changes_stays_whatever_becomes_of_its_file</code>, <code>a_kept_song_is_whole_and_the_newest</code>, <code>a_song_kept_before_an_update_still_opens</code></td></tr>
+<tr><td>Says so when work can’t be kept, as on a full disk</td><td><code>a_change_that_cannot_be_kept_is_said</code></td></tr>
+<tr><td>Saving to a file with Android’s picker, also when Android ends the app meanwhile. The work goes only once the file is written and read back; a save that fails loses nothing</td><td><code>a_song_its_format_holds_is_saved_without_a_question</code>, <code>a_song_saved_after_the_app_was_ended_is_saved</code>, <code>a_change_made_while_a_song_is_saved_stays</code>, <code>a_saved_song_is_its_new_file</code></td></tr>
+<tr><td>Before saving, says what the format can’t hold and what was left out when the file was opened, and offers Guitar Pro 7’s format as well, or alone where the app can’t write the song’s own (Guitar Pro 3, 4 and 6)</td><td><code>what_a_format_cannot_hold_is_said_first</code>, <code>a_song_is_offered_in_the_formats_that_hold_it</code>, <code>every_corpus_file_opens_is_saved_and_plays</code></td></tr>
+<tr><td>Back to the song as its file is, which can be undone</td><td><code>a_song_as_its_file_again_is_not_kept</code></td></tr>
+<tr><td>Every release is an APK signed with the release key, with a number for Android that always rises, so each one installs over the one before. Pull requests only ever have a debug key</td><td><code>stage:release scripts</code></td></tr>
+<tr><td>A release goes out only with the certificate whose fingerprint is in the repository and in the manual</td><td><code>stage:release scripts</code></td></tr>
+<tr><td>The manual names the buttons by the app’s own icons</td><td><code>stage:manual icons</code></td></tr>
+</tbody>
+</table>
+</div>
+<div style="break-before: page; page-break-before: always;"></div>
+<h1 id="credits"><a class="header" href="#credits">Credits</a></h1>
+<p>Thank you to the people whose work this app rests on.</p>
+<div class="table-wrapper">
+<table>
+<thead>
+<tr><th>Project</th><th>Authors</th><th>What it does here</th><th>Licence</th></tr>
+</thead>
+<tbody>
+<tr><td><a href="https://github.com/mateusrdp/oxiguitar">OxiGuitar</a>, its <a href="https://github.com/mateusrdp/oxiguitar-guitarpro">Guitar Pro</a>, <a href="https://github.com/mateusrdp/oxiguitar-midi-file">MIDI file</a> and <a href="https://github.com/mateusrdp/oxiguitar-midi">MIDI sound</a> plugins</td><td>Mateus Rocha de Paula and the OxiGuitar contributors</td><td>Reads, writes, draws and plays the songs. <a href="https://mateusrdp.github.io/oxiguitar/credits.html">Its own credits</a> name what it is built on</td><td>GPL-3.0-or-later</td></tr>
+<tr><td>TimGM6mb</td><td>Tim Brechbill and David Bolton</td><td>The sound set the app comes with</td><td>GPL-2.0-only</td></tr>
+<tr><td><a href="https://slint.dev">Slint</a></td><td>SixtyFPS GmbH and contributors</td><td>The window</td><td>GPL-3.0-only</td></tr>
+<tr><td><a href="https://github.com/femtovg/femtovg">FemtoVG</a></td><td>The FemtoVG contributors</td><td>Draws it</td><td>MIT OR Apache-2.0</td></tr>
+<tr><td><a href="https://github.com/RustAudio/cpal">cpal</a></td><td>The CPAL contributors</td><td>The sound output</td><td>Apache-2.0</td></tr>
+<tr><td><a href="https://github.com/rust-mobile/android-activity">android-activity</a>, <a href="https://github.com/rust-mobile/ndk">ndk</a>, <a href="https://github.com/jni-rs/jni-rs">jni</a>, <a href="https://github.com/rust-windowing/glutin">glutin</a></td><td>Their contributors</td><td>Between Rust and Android</td><td>MIT OR Apache-2.0 (glutin: Apache-2.0)</td></tr>
+</tbody>
+</table>
+</div>
+<p><a href="https://github.com/ImranR98/Obtainium">Obtainium</a>, by Imran Remtulla, brings the updates to those who use it.</p>
+
+                    </main>
+
+                    <nav class="nav-wrapper" aria-label="Page navigation">
+                        <!-- Mobile navigation buttons -->
+
+
+                        <div style="clear: both"></div>
+                    </nav>
+                </div>
+            </div>
+
+            <nav class="nav-wide-wrapper" aria-label="Page navigation">
+
+            </nav>
+
+        </div>
+
+        <template id=fa-eye><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 576 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M288 32c-80.8 0-145.5 36.8-192.6 80.6C48.6 156 17.3 208 2.5 243.7c-3.3 7.9-3.3 16.7 0 24.6C17.3 304 48.6 356 95.4 399.4C142.5 443.2 207.2 480 288 480s145.5-36.8 192.6-80.6c46.8-43.5 78.1-95.4 93-131.1c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C433.5 68.8 368.8 32 288 32zM432 256c0 79.5-64.5 144-144 144s-144-64.5-144-144s64.5-144 144-144s144 64.5 144 144zM288 192c0 35.3-28.7 64-64 64c-11.5 0-22.3-3-31.6-8.4c-.2 2.8-.4 5.5-.4 8.4c0 53 43 96 96 96s96-43 96-96s-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6z"/></svg></span></template>
+        <template id=fa-eye-slash><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M38.8 5.1C28.4-3.1 13.3-1.2 5.1 9.2S-1.2 34.7 9.2 42.9l592 464c10.4 8.2 25.5 6.3 33.7-4.1s6.3-25.5-4.1-33.7L525.6 386.7c39.6-40.6 66.4-86.1 79.9-118.4c3.3-7.9 3.3-16.7 0-24.6c-14.9-35.7-46.2-87.7-93-131.1C465.5 68.8 400.8 32 320 32c-68.2 0-125 26.3-169.3 60.8L38.8 5.1zM223.1 149.5C248.6 126.2 282.7 112 320 112c79.5 0 144 64.5 144 144c0 24.9-6.3 48.3-17.4 68.7L408 294.5c5.2-11.8 8-24.8 8-38.5c0-53-43-96-96-96c-2.8 0-5.6 .1-8.4 .4c5.3 9.3 8.4 20.1 8.4 31.6c0 10.2-2.4 19.8-6.6 28.3l-90.3-70.8zm223.1 298L373 389.9c-16.4 6.5-34.3 10.1-53 10.1c-79.5 0-144-64.5-144-144c0-6.9 .5-13.6 1.4-20.2L83.1 161.5C60.3 191.2 44 220.8 34.5 243.7c-3.3 7.9-3.3 16.7 0 24.6c14.9 35.7 46.2 87.7 93 131.1C174.5 443.2 239.2 480 320 480c47.8 0 89.9-12.9 126.2-32.5z"/></svg></span></template>
+        <template id=fa-copy><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M502.6 70.63l-61.25-61.25C435.4 3.371 427.2 0 418.7 0H255.1c-35.35 0-64 28.66-64 64l.0195 256C192 355.4 220.7 384 256 384h192c35.2 0 64-28.8 64-64V93.25C512 84.77 508.6 76.63 502.6 70.63zM464 320c0 8.836-7.164 16-16 16H255.1c-8.838 0-16-7.164-16-16L239.1 64.13c0-8.836 7.164-16 16-16h128L384 96c0 17.67 14.33 32 32 32h47.1V320zM272 448c0 8.836-7.164 16-16 16H63.1c-8.838 0-16-7.164-16-16L47.98 192.1c0-8.836 7.164-16 16-16H160V128H63.99c-35.35 0-64 28.65-64 64l.0098 256C.002 483.3 28.66 512 64 512h192c35.2 0 64-28.8 64-64v-32h-47.1L272 448z"/></svg></span></template>
+        <template id=fa-play><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 384 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M73 39c-14.8-9.1-33.4-9.4-48.5-.9S0 62.6 0 80V432c0 17.4 9.4 33.4 24.5 41.9s33.7 8.1 48.5-.9L361 297c14.3-8.7 23-24.2 23-41s-8.7-32.2-23-41L73 39z"/></svg></span></template>
+        <template id=fa-clock-rotate-left><span class=fa-svg><svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!--! Font Awesome Free 6.2.0 by @fontawesome - https://fontawesome.com License - https://fontawesome.com/license/free (Icons: CC BY 4.0, Fonts: SIL OFL 1.1, Code: MIT License) Copyright 2022 Fonticons, Inc. --><path d="M75 75L41 41C25.9 25.9 0 36.6 0 57.9V168c0 13.3 10.7 24 24 24H134.1c21.4 0 32.1-25.9 17-41l-30.8-30.8C155 85.5 203 64 256 64c106 0 192 86 192 192s-86 192-192 192c-40.8 0-78.6-12.7-109.7-34.4c-14.5-10.1-34.4-6.6-44.6 7.9s-6.6 34.4 7.9 44.6C151.2 495 201.7 512 256 512c141.4 0 256-114.6 256-256S397.4 0 256 0C185.3 0 121.3 28.7 75 75zm181 53c-13.3 0-24 10.7-24 24V256c0 6.4 2.5 12.5 7 17l72 72c9.4 9.4 24.6 9.4 33.9 0s9.4-24.6 0-33.9l-65-65V152c0-13.3-10.7-24-24-24z"/></svg></span></template>
+
+
+
+        <script>
+            window.playground_copyable = true;
+        </script>
+
+
+        <script src="elasticlunr-ef4e11c1.min.js"></script>
+        <script src="mark-09e88c2c.min.js"></script>
+        <script src="searcher-09f2665d.js"></script>
+
+        <script src="clipboard-1626706a.min.js"></script>
+        <script src="highlight-abc7f01d.js"></script>
+        <script src="book-609e4cb8.js"></script>
+
+        <!-- Custom JS scripts -->
+
+        <script>
+        window.addEventListener('load', function() {
+            window.setTimeout(window.print, 100);
+        });
+        </script>
+
+
+    </div>
+    </body>
+</html>

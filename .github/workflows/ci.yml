@@ -184,9 +184,6 @@ jobs:
     name: Android ${{ matrix.version }}
     needs: apk
     runs-on: ubuntu-24.04
-    env:
-      # avdmanager and the emulator don't agree on where devices are kept.
-      ANDROID_AVD_HOME: /home/runner/avd
     strategy:
       fail-fast: false
       matrix:
@@ -199,26 +196,12 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: oxiguitar-debug-x86_64
-      - name: KVM and the emulator
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends imagemagick python3-pil
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
-          image="system-images;${{ matrix.image }};x86_64"
-          (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$image" > /dev/null
-          mkdir -p "$ANDROID_AVD_HOME"
-          echo no | "$sdk/avdmanager" create avd -n phone -k "$image" -d pixel_6
+      - uses: ./.github/actions/emulator
+        with:
+          image: ${{ matrix.image }}
       - name: Try it
         timeout-minutes: 20
-        run: |
-          export PATH="$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH"
-          emulator -avd phone -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -cores 4 -memory 4096 > emulator.log 2>&1 &
-          timeout 400 adb wait-for-device shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done' || { tail -n 40 emulator.log; exit 1; }
-          sleep 10
-          /usr/bin/python3 scripts/try-on-emulator.py oxiguitar-debug-x86_64.apk out
+        run: /usr/bin/python3 scripts/try-on-emulator.py oxiguitar-debug-x86_64.apk out
       - name: The screenshots in one small picture, as text (for who reads only logs)
         if: always()
         run: |
@@ -231,10 +214,57 @@ jobs:
           path: out
           retention-days: 14
 
+  # The APK for ARM itself, which the emulator translates: the last release (or
+  # this build, while there is none) updated to what the next one would be.
+  # Both signed with a key made here, as a pull request has no other.
+  update:
+    name: Update on Android ${{ matrix.version }}
+    needs: apk
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest that translates ARM, and the newest, with 16 KB pages.
+          - { version: 11, image: "android-30;google_apis" }
+          - { version: 16, image: "android-36;google_apis_ps16k" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: oxiguitar-*-arm64-v8a
+          merge-multiple: true
+      - name: The version before, and the next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANDROID_KEYSTORE_PASSWORD: made for this run
+        run: |
+          keytool -genkeypair -keystore key.p12 -storetype PKCS12 -alias oxiguitar -keyalg RSA -keysize 2048 \
+            -validity 365 -dname "CN=OxiGuitar test" -storepass:env ANDROID_KEYSTORE_PASSWORD
+          ANDROID_KEYSTORE="$(base64 -w0 key.p12)"
+          export ANDROID_KEYSTORE
+          last="$(scripts/last-release.sh .)"
+          echo "The version before: ${last:-this build}"
+          scripts/sign-apk.sh "${last:-oxiguitar-debug-arm64-v8a.apk}" before.apk
+          scripts/sign-apk.sh oxiguitar-next-arm64-v8a.apk next.apk
+      - uses: ./.github/actions/emulator
+        with:
+          image: ${{ matrix.image }}
+      - name: Try it
+        timeout-minutes: 15
+        run: /usr/bin/python3 scripts/try-on-emulator.py next.apk out --update-from before.apk
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-${{ matrix.version }}
+          path: out
+          retention-days: 14
+
   ci-success:
     name: ci-success
     if: always()
-    needs: [rust, fmt, lint, test, deny, scripts, apk, emulator]
+    needs: [rust, fmt, lint, test, deny, scripts, apk, emulator, update]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed
