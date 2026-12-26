@@ -78,6 +78,8 @@ pub(crate) fn init(app: AndroidApp) -> Result<(), slint::platform::SetPlatformEr
         renderer: FemtoVGOpenGLRenderer::new_suspended(),
         app: app.clone(),
         redraw: Cell::new(false),
+        measured: Cell::default(),
+        resized: Cell::new(false),
         shown: Cell::new(false),
         touches: Touches::default(),
     });
@@ -169,6 +171,13 @@ struct AndroidWindow {
     renderer: FemtoVGOpenGLRenderer,
     app: AndroidApp,
     redraw: Cell<bool>,
+    /// The size that Slint was last told.
+    measured: Cell<PhysicalSize>,
+    /// Whether the next frame is the first of a new size. EGL may hold a
+    /// buffer it took before, and then that frame is drawn at the old size:
+    /// without another one it would stay on the screen, cut off, until
+    /// something moves.
+    resized: Cell<bool>,
     /// Whether Android has given a window to draw in.
     shown: Cell<bool>,
     touches: Touches,
@@ -225,9 +234,13 @@ impl AndroidWindow {
             .map_or(1.0, |dpi| dpi as f32 / 160.0);
         self.window
             .dispatch_event_with_result(WindowEvent::ScaleFactorChanged { scale_factor })?;
+        let size = self.size();
+        if self.measured.replace(size) != size {
+            self.resized.set(true);
+        }
         self.window
             .dispatch_event_with_result(WindowEvent::Resized {
-                size: self.size().to_logical(scale_factor),
+                size: size.to_logical(scale_factor),
             })?;
         WindowInner::from_pub(&self.window)
             .set_window_item_safe_area(self.insets().to_logical(scale_factor));
@@ -384,6 +397,9 @@ impl Platform for Android {
             }
             if w.shown.get() && (w.redraw.take() || w.window.has_active_animations()) {
                 w.renderer.render()?;
+                if w.resized.take() {
+                    w.redraw.set(true);
+                }
             }
         }
     }
