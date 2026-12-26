@@ -18,8 +18,13 @@ and no Android Studio:
 
 ```sh
 rustup target add aarch64-linux-android
-ANDROID_HOME=... ANDROID_NDK_HOME=... scripts/build-apk.sh arm64-v8a oxiguitar.apk
+eval "$(scripts/get-android-tools.sh ~/android)"
+scripts/build-apk.sh arm64-v8a oxiguitar.apk
 ```
+
+`get-android-tools.sh` downloads the parts of the SDK and the NDK that are
+needed, for x86_64 Linux. With your own, set `ANDROID_HOME` and
+`ANDROID_NDK_HOME` instead.
 
 The same window opens on a Linux desktop (X11), to try changes without a phone:
 
