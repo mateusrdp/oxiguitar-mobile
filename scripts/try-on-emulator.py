@@ -688,12 +688,17 @@ def tablets():
                 expect("and stops", not moved(tablet_shot("now", *size), tablet_shot("now", *size)))
                 # The pencil is the fourth, and Undo the fifth. The strip of
                 # frets is the line above: Delete, 0, 1 and on.
-                pencil, undo = ((60 + n * step, corner[0][1] - 60) for n in (3, 4))
+                row = corner[0][1]
+                # A camera can cover the left end of a turned screen.
+                left = next(x for x in range(page.width) if all(abs(a - b) < 4 for a, b in zip(page.getpixel((x, row)), BAR)))
+                step = min((page.width - left - 120) / (buttons - 1), 180)
+                pencil, undo = ((left + 60 + n * step, row - 60) for n in (3, 4))
                 tap(*pencil)
                 tap(page.width / 2, page.height / 2)
-                above = (0, 0, page.width, page.height * 7 // 10)
+                # Without Android's clock.
+                above = (0, page.height // 15, page.width, page.height * 7 // 10)
                 before = tablet_shot("now", *size).crop(above)
-                tap(60 + 8 * 120, corner[0][1] - 180)
+                tap(left + 60 + 8 * 120, row - 180)
                 written = tablet_shot(f"{name}-edits", *size).crop(above)
                 expect("writes a note there", ImageChops.difference(before, written).getbbox())
                 tap(*undo)
@@ -758,13 +763,13 @@ def pick(name):
     return False
 
 
-def write_a_note():
+def write_a_note(fret):
     """With the pencil, on the song that is open."""
     push("edit")
     page = shot("now")
     tap(page.width / 2, page.height / 2)
-    # The third of the strip.
-    tap(3.5 * LINE * density(), bottom - 1.5 * LINE * density())
+    # Delete is the first of the strip, and 0 the second.
+    tap((fret + 1.5) * LINE * density(), bottom - 1.5 * LINE * density())
     # Without it only what is saved is left to do.
     push("edit")
 
@@ -777,11 +782,16 @@ def save_as(which, shows):
     last = bar(files)[1] - (1.5 * LINE + 8) * density()
     tap(files.width * 3 / 4, last, 4)
     offered = shot(shows)
-    expect("says what the format can't hold", bar(offered)[0] < bar(files)[0] - LINE)
+    expect("says what the format can't hold", bar(offered) and changed(files, offered) > 0.02)
     tap(files.width * (1 + 2 * which) / 4, last, 5)
 
 
 def put_in_downloads(shows):
+    # Android 8's keyboard comes for the name, with a hint that takes the first
+    # touch. Back puts them away, and without them it would close the picker.
+    if "mInputShown=true" in shell("dumpsys input_method"):
+        shell("input keyevent BACK")
+        time.sleep(2)
     press('content-desc="Show roots"')
     press('text="Downloads"')
     shot(shows)
@@ -803,7 +813,7 @@ def saving():
     """Changes stay when Android ends the app, and are saved with its picker."""
     expect("opens a song to change", hand_over("band.mid"))
     time.sleep(2)
-    write_a_note()
+    write_a_note(2)
     # In front, and without a word.
     shell(f"kill -9 $(pidof {APP})")
     time.sleep(2)
@@ -818,7 +828,7 @@ def saving():
     time.sleep(2)
     shot("10-saved")
 
-    write_a_note()
+    write_a_note(3)
     save_as(1, "10-save-again")
     # Android may need the memory while its picker is in front.
     shell(f"kill -9 $(pidof {APP})")

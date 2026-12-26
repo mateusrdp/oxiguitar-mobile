@@ -24,6 +24,7 @@ import android.view.View;
 import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
+import android.webkit.MimeTypeMap;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
@@ -35,6 +36,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.util.Arrays;
+import java.util.Locale;
 
 /**
  * The activity, with what Android only tells an activity's own methods: the
@@ -273,10 +275,13 @@ public class MainActivity extends NativeActivity {
      * thread.
      */
     public void save(String name, String near) {
-        // Another type would have Android add an extension of its own.
+        // Of the type that Android has for the extension: with any other it takes
+        // "song.mid" for a name without one, and a second is "song.mid (1)".
+        String extension = name.substring(name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT);
+        String type = MimeTypeMap.getSingleton().getMimeTypeFromExtension(extension);
         Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
                 .addCategory(Intent.CATEGORY_OPENABLE)
-                .setType("application/octet-stream")
+                .setType(type != null ? type : "application/octet-stream")
                 .putExtra(Intent.EXTRA_TITLE, name);
         if (!near.isEmpty()) {
             intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(near));

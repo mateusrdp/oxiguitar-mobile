@@ -443,6 +443,7 @@ mod tests {
                 assert_eq!(song.name, "mine.gp");
                 assert_eq!(song.address.as_deref(), Some("there"));
                 assert_eq!(s.recent.songs().len(), 1);
+                assert_eq!(app.ui.get_recent().row_data(0).unwrap(), "mine.gp");
             }
             // Before the change it isn't as the file any more.
             app.press("Undo");

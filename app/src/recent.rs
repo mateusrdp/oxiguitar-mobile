@@ -116,6 +116,10 @@ impl Recent {
             return Ok(None);
         };
         work::write(&self.folder.join(copy), &[&file.contents])?;
+        // One without a title goes by its file's name.
+        if song.title == song.name {
+            song.title.clone_from(&file.name);
+        }
         song.name = file.name;
         let old = std::mem::replace(&mut song.address, file.address);
         let unused = old.filter(|old| self.songs.iter().all(|s| s.address.as_ref() != Some(old)));
