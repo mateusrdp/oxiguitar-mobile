@@ -317,7 +317,8 @@ def editing():
     # Those that are beyond the edge come with a finger along the row. There
     # Select and its companions are the last four.
     row = bottom - 2.5 * LINE * density()
-    for _ in range(2):
+    # More than it takes: a slow emulator doesn't follow a quick finger whole.
+    for _ in range(4):
         shell(f"input swipe {read.width * 9 // 10} {row:.0f} {read.width // 10} {row:.0f} 300")
         time.sleep(1)
     last = [read.width - (n + 0.5) * (LINE - 4) * density() for n in (3, 2, 1, 0)]
@@ -329,7 +330,7 @@ def editing():
     tap(last[3], row)
     expect("pastes what was copied", page_differs(selected, shot("5-edit-pasted")))
     push("undo")
-    for _ in range(2):
+    for _ in range(4):
         shell(f"input swipe {read.width // 10} {row:.0f} {read.width * 9 // 10} {row:.0f} 300")
         time.sleep(1)
     opened = shot("now")
@@ -653,7 +654,7 @@ def tablet_shot(name, width, height):
 def moved(a, b):
     """Whether anything below Android's clock differs, a cursor on the first
     line of music too, which `changed` leaves out."""
-    page = (0, 64, a.width, a.height)
+    page = (0, a.height // 15, a.width, a.height)
     difference = ImageChops.difference(a.crop(page), b.crop(page)).convert("L")
     return sum(difference.histogram()[32:]) > 0
 
@@ -684,7 +685,8 @@ def tablets():
                 first = tablet_shot(f"{name}-scrolls", *size)
                 time.sleep(1)
                 expect("scrolls by itself there", moved(first, tablet_shot("now", *size)))
-                tap(*scroll)
+                # A processor draws all of these pixels here, and takes its time.
+                tap(*scroll, 4)
                 expect("and stops", not moved(tablet_shot("now", *size), tablet_shot("now", *size)))
                 # The pencil is the fourth, and Undo the fifth. The strip of
                 # frets is the line above: Delete, 0, 1 and on.
@@ -792,8 +794,12 @@ def put_in_downloads(shows):
     if "mInputShown=true" in shell("dumpsys input_method"):
         shell("input keyevent BACK")
         time.sleep(2)
-    press('content-desc="Show roots"')
-    press('text="Downloads"')
+    # Android 8's list of places stays open over the button when the place it
+    # already shows is chosen.
+    shell("uiautomator dump /sdcard/ui.xml")
+    if 'text="Downloads"' not in shell("cat /sdcard/ui.xml"):
+        press('content-desc="Show roots"')
+        press('text="Downloads"')
     shot(shows)
     adb("logcat", "-c")
     expect("Android's picker has a button to save", press(r'(?i)text="save"'))

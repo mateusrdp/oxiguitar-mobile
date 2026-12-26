@@ -445,6 +445,19 @@ mod tests {
                 assert_eq!(s.recent.songs().len(), 1);
                 assert_eq!(app.ui.get_recent().row_data(0).unwrap(), "mine.gp");
             }
+            // What is said doesn't cover the sheet, and is there after it.
+            let is_seen = || {
+                let what = "mine.gp is saved.";
+                let mut found =
+                    i_slint_backend_testing::ElementHandle::find_by_accessible_label(&app.ui, what);
+                found.next().is_some()
+            };
+            assert!(is_seen());
+            app.press("Files");
+            assert!(!is_seen());
+            crate::back();
+            app.until("it is put away", |ui| ui.get_panel() == Panel::None);
+            assert!(is_seen());
             // Before the change it isn't as the file any more.
             app.press("Undo");
             assert_eq!((fret(), works(&data)), (3, 1));

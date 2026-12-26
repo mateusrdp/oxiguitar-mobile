@@ -994,7 +994,8 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.message != "": Rectangle {
+        // It would cover the buttons of a sheet, and waits until that is closed.
+        if root.message != "" && root.panel == Panel.none: Rectangle {
             x: (view.width - self.width) / 2;
             y: view.height - self.height - 16px;
             width: min(view.width - 32px, 560px);

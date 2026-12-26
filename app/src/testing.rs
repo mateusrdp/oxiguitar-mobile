@@ -50,6 +50,11 @@ pub(crate) fn on_window_thread(test: impl FnOnce() + Send + 'static) {
     });
     thread.lock().unwrap().send(job).unwrap();
     if let Err(why) = ended.recv().unwrap() {
+        // The harness shows what a test's own thread writes, and the panic was
+        // on the window's.
+        let text = (why.downcast_ref::<String>().map(String::as_str))
+            .or_else(|| why.downcast_ref::<&str>().copied());
+        eprintln!("on the window's thread: {}", text.unwrap_or("a panic"));
         resume_unwind(why);
     }
 }
@@ -216,12 +221,18 @@ impl App {
     pub(crate) fn until(&self, what: &str, holds: impl Fn(&AppWindow) -> bool + 'static) {
         let late = Instant::now() + Duration::from_secs(60);
         let (timer, ui) = (Timer::default(), self.ui.as_weak());
-        let held = Rc::new(Cell::new(false));
+        let (held, mut over) = (Rc::new(Cell::new(false)), false);
         timer.start(TimerMode::Repeated, Duration::from_millis(5), {
             let held = held.clone();
             move || {
+                // On a busy computer the loop comes round again before it ends.
+                // Told twice to end, it would end the next wait too.
+                if over {
+                    return;
+                }
                 held.set(ui.upgrade().is_some_and(|ui| holds(&ui)));
-                if held.get() || Instant::now() > late {
+                over = held.get() || Instant::now() > late;
+                if over {
                     slint::quit_event_loop().unwrap();
                 }
             }
