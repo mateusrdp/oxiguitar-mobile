@@ -13,3 +13,7 @@
 Thumbs.db
 
 /dist/
+
+# Python
+__pycache__/
+/docs/manual/book/

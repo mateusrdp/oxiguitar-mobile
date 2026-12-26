@@ -1,0 +1,118 @@
+# A v* tag, which only the maintainer's Release button makes (oxiguitar-packages,
+# Actions > Release), becomes a DRAFT release with the APK for phones and
+# tablets, signed with the release key. Publishing the draft is the
+# maintainer's; Obtainium sees it from then on.
+#
+# Pull requests build and try the same APK in ci.yml, with a debug key.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  ABI: arm64-v8a
+
+jobs:
+  build:
+    name: APK
+    uses: ./.github/workflows/apk.yml
+    with:
+      abi: arm64-v8a
+
+  sign:
+    name: Sign
+    needs: build
+    runs-on: ubuntu-24.04
+    # Holds the key, and gives it only to runs of a v* tag (RELEASING.md).
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: oxiguitar-debug-${{ env.ABI }}
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: scripts/sign-apk.sh "oxiguitar-debug-$ABI.apk" "dist/oxiguitar-${GITHUB_REF_NAME#v}-$ABI.apk"
+      - name: Check it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          last="$(scripts/last-release.sh .)"
+          echo "The release before: ${last:-none}"
+          python3 scripts/check_apk.py "dist/oxiguitar-${GITHUB_REF_NAME#v}-$ABI.apk" --abi "$ABI" \
+            --version "${GITHUB_REF_NAME#v}" --certificate android/certificate.sha256 ${last:+--before "$last"}
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: dist/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  # The very file that users get, over the one they have.
+  try:
+    name: Update on Android ${{ matrix.version }}
+    needs: sign
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # As in ci.yml.
+          - { version: 11, image: "android-30;google_apis" }
+          - { version: 16, image: "android-36;google_apis_ps16k" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist
+      - uses: ./.github/actions/emulator
+        with:
+          image: ${{ matrix.image }}
+      - name: Try it
+        timeout-minutes: 15
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          new="$(echo dist/*.apk)"
+          last="$(scripts/last-release.sh .)"
+          # The first release has none before it: over itself.
+          /usr/bin/python3 scripts/try-on-emulator.py "$new" out --update-from "${last:-$new}"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-${{ matrix.version }}
+          path: out
+          retention-days: 14
+
+  draft:
+    name: Draft release
+    needs: [sign, try]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          scripts/release-notes.sh "$version" > notes.md
+          (cd dist && sha256sum -- *.apk > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --title "OxiGuitar for Android $version" --notes-file notes.md dist/*

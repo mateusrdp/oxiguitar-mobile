@@ -28,7 +28,8 @@ env:
   MSRV: "1.99"
   # Debian/Ubuntu packages the build needs on Linux, space-separated
   # (e.g. libasound2-dev). Empty: none.
-  APT_PACKAGES: ""
+  # The desktop window, for trying changes, looks for the system's fonts.
+  APT_PACKAGES: "libfontconfig1-dev"
 
 jobs:
   rust:
@@ -37,7 +38,7 @@ jobs:
     outputs:
       present: ${{ steps.look.outputs.present }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - id: look
         run: |
           if [ -f Cargo.toml ]; then echo "present=true"; else echo "present=false"; fi >> "$GITHUB_OUTPUT"
@@ -48,7 +49,7 @@ jobs:
     if: needs.rust.outputs.present == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@stable
         with:
           components: rustfmt
@@ -60,7 +61,7 @@ jobs:
     if: needs.rust.outputs.present == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       # Lints run on the minimum supported Rust, so CI and contributors'
       # machines agree and a new upstream lint cannot turn CI red overnight.
       - uses: dtolnay/rust-toolchain@master
@@ -90,6 +91,8 @@ jobs:
     needs: rust
     if: needs.rust.outputs.present == 'true'
     runs-on: ${{ matrix.os }}
+    # Linux only: the app runs on phones, and nobody runs it on Windows. macOS
+    # joins with the iOS app, whose tests it can run.
     strategy:
       fail-fast: false
       matrix:
@@ -97,11 +100,8 @@ jobs:
           - { name: Linux x86_64, os: ubuntu-24.04, toolchain: stable }
           - { name: Linux x86_64 MSRV, os: ubuntu-24.04, toolchain: msrv }
           - { name: Linux ARM64, os: ubuntu-24.04-arm, toolchain: stable }
-          - { name: Windows x86_64, os: windows-2025, toolchain: stable }
-          - { name: Windows ARM64, os: windows-11-arm, toolchain: stable }
-          - { name: macOS, os: macos-15, toolchain: stable }
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: ${{ matrix.toolchain == 'msrv' && env.MSRV || matrix.toolchain }}
@@ -151,16 +151,121 @@ jobs:
     if: needs.rust.outputs.present == 'true'
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7
       - uses: EmbarkStudios/cargo-deny-action@v2
         with:
           command: check
           arguments: --all-features
 
+  scripts:
+    name: Release scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck scripts/*.sh
+      # With the runner's own Android tools, on APKs of a few lines and keys
+      # made for the test.
+      - run: python3 tests/test_release.py
+      - run: python3 scripts/manual-icons.py --check
+
+  apk:
+    name: APK (${{ matrix.abi }})
+    needs: rust
+    if: needs.rust.outputs.present == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        # Phones and tablets, and the emulators below.
+        abi: [arm64-v8a, x86_64]
+    uses: ./.github/workflows/apk.yml
+    with:
+      abi: ${{ matrix.abi }}
+
+  emulator:
+    name: Android ${{ matrix.version }}
+    needs: apk
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest the app is for, and the newest, with 16 KB pages.
+          - { version: 8, image: "android-26;google_apis" }
+          - { version: 16, image: "android-36;google_apis_ps16k" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: oxiguitar-debug-x86_64
+      - uses: ./.github/actions/emulator
+        with:
+          image: ${{ matrix.image }}
+      - name: Try it
+        timeout-minutes: 20
+        run: /usr/bin/python3 scripts/try-on-emulator.py oxiguitar-debug-x86_64.apk out
+      - name: The screenshots in one small picture, as text (for who reads only logs)
+        if: always()
+        run: |
+          montage out/*.png -resize 300x600 -geometry +4+4 -tile 5x -background gray -quality 55 out/sheet.jpg
+          echo "SHEET-BEGIN"; base64 -w 1000 out/sheet.jpg; echo "SHEET-END"
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: emulator-${{ matrix.version }}
+          path: out
+          retention-days: 14
+
+  # The APK for ARM itself, which the emulator translates: the last release (or
+  # this build, while there is none) updated to what the next one would be.
+  # Both signed with a key made here, as a pull request has no other.
+  update:
+    name: Update on Android ${{ matrix.version }}
+    needs: apk
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # The oldest that translates ARM, and the newest, with 16 KB pages.
+          - { version: 11, image: "android-30;google_apis" }
+          - { version: 16, image: "android-36;google_apis_ps16k" }
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: oxiguitar-*-arm64-v8a
+          merge-multiple: true
+      - name: The version before, and the next
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          ANDROID_KEYSTORE_PASSWORD: made for this run
+        run: |
+          keytool -genkeypair -keystore key.p12 -storetype PKCS12 -alias oxiguitar -keyalg RSA -keysize 2048 \
+            -validity 365 -dname "CN=OxiGuitar test" -storepass:env ANDROID_KEYSTORE_PASSWORD
+          ANDROID_KEYSTORE="$(base64 -w0 key.p12)"
+          export ANDROID_KEYSTORE
+          last="$(scripts/last-release.sh .)"
+          echo "The version before: ${last:-this build}"
+          scripts/sign-apk.sh "${last:-oxiguitar-debug-arm64-v8a.apk}" before.apk
+          scripts/sign-apk.sh oxiguitar-next-arm64-v8a.apk next.apk
+      - uses: ./.github/actions/emulator
+        with:
+          image: ${{ matrix.image }}
+      - name: Try it
+        timeout-minutes: 15
+        run: /usr/bin/python3 scripts/try-on-emulator.py next.apk out --update-from before.apk
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-${{ matrix.version }}
+          path: out
+          retention-days: 14
+
   ci-success:
     name: ci-success
     if: always()
-    needs: [rust, fmt, lint, test, deny]
+    needs: [rust, fmt, lint, test, deny, scripts, apk, emulator, update]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed

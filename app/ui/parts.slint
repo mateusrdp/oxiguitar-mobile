@@ -1,0 +1,502 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+import { Icon, Icons } from "icons.slint";
+
+// Whether the screen is eInk, in colour or not.
+export enum Ink { off, colour, mono }
+
+// On an eInk screen everything is in two plain colours, and what is on is told
+// by its shape: the panel shows few colours, and pale ones hardly at all.
+export global Look {
+    in property <Ink> ink;
+    // Of the page: an eInk screen takes it for everything else too.
+    in property <bool> dark;
+    // Nothing moves by itself, and nothing answers a touch before it is over:
+    // each change of the picture flashes.
+    out property <bool> still: root.ink != Ink.off;
+    property <bool> mono: root.ink == Ink.mono;
+    property <color> paper: root.dark ? black : white;
+    property <color> pen: root.dark ? white : black;
+
+    out property <color> behind: root.still ? root.paper : #0e0f11;
+    out property <color> bar: root.still ? root.paper : #2b2c30;
+    out property <color> note: root.still ? root.paper : #3c4043;
+    out property <color> pressed: #ffffff20;
+    out property <color> on: root.mono ? root.pen : root.still ? (root.dark ? #66a3ff : #0033cc) : #8ab4f8;
+    out property <color> cursor: root.mono ? root.pen : root.still ? (root.dark ? #66a3ff : #0033cc) : #4285f4;
+    out property <color> loop: root.mono ? root.pen : root.still ? (root.dark ? #ffb000 : #c04000) : #f29900;
+    out property <color> text: root.still ? root.pen : #e8eaed;
+    out property <color> faint: root.still ? root.pen : #9aa0a6;
+    // Around what lies on something of its own colour.
+    out property <length> edge: root.still ? 2px : 0px;
+    // A tablet, which stands at arm's length rather than lies in a hand.
+    in property <bool> large;
+    // The least a thumb hits without looking.
+    out property <length> touch: root.large ? 60px : 52px;
+    out property <length> icon: root.large ? 30px : 24px;
+    out property <length> letters: root.large ? 20px : 16px;
+
+    // How far apart `count` buttons are along an edge: all of a phone's, but
+    // within one hand's reach on a tablet.
+    public pure function step(edge: length, count: int) -> length {
+        root.large ? min((edge - root.touch) / (count - 1), 1.5 * root.touch) : (edge - root.touch) / (count - 1)
+    }
+}
+
+// A button that is only its icon. `on` is for those that switch something.
+export component IconButton inherits Rectangle {
+    in property <string> icon;
+    // What it does, for screen readers and tests: never drawn.
+    in property <string> label;
+    in property <bool> on;
+    in property <bool> filled;
+    in property <length> size: Look.icon;
+    in property <bool> enabled: true;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-checked: root.on;
+    accessible-action-default => { touch.clicked(); }
+
+    width: Look.touch;
+    height: Look.touch;
+    border-radius: 8px;
+    // `still` first: then a touch changes nothing that is drawn.
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
+    // Pale is hardly there on an eInk screen, where the icon is thinner instead.
+    opacity: root.enabled || Look.still ? 1 : 0.35;
+
+    if Look.still && root.on: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: Look.on;
+    }
+
+    Icon {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size;
+        height: root.size;
+        commands: root.icon;
+        stroke: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
+        fill: root.filled ? self.stroke : transparent;
+        stroke-width: root.enabled || !Look.still ? 2px : 0.8px;
+    }
+
+    touch := TouchArea { enabled: root.enabled; }
+}
+
+// A bar of buttons, along the bottom of a tall window or the right of a wide
+// one. The button `n` of `count` is at `start-x + n * step-x`, and so down: the
+// last is always in the corner, for the thumb.
+export component Bar inherits Rectangle {
+    in property <bool> wide;
+    in property <int> count;
+    out property <length> step-x: root.wide ? 0px : Look.step(self.width, root.count);
+    out property <length> step-y: root.wide ? Look.step(self.height, root.count) : 0px;
+    out property <length> start-x: root.wide ? 0px : self.width - Look.touch - (root.count - 1) * self.step-x;
+    out property <length> start-y: root.wide ? self.height - Look.touch - (root.count - 1) * self.step-y : 0px;
+
+    background: Look.bar;
+
+    if Look.still: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.wide ? Look.edge : root.width;
+        height: root.wide ? root.height : Look.edge;
+        background: Look.text;
+    }
+}
+
+// Buttons that go together: some of a bar's, from its button `first` of `of`,
+// or, at -1, all there are in a bar of their own. The button `n` is at
+// `n * step-x`, `n * step-y`.
+export component Group inherits Rectangle {
+    in property <bool> wide;
+    in property <int> count;
+    in property <int> first;
+    in property <int> of;
+    // How long the bar is, and where it is the other way.
+    in property <length> edge;
+    in property <length> across;
+    property <length> step: Look.step(root.edge, root.first < 0 ? root.count : root.of);
+    property <int> after: root.first < 0 ? root.count : root.of - root.first;
+    property <length> start: root.edge - Look.touch - (root.after - 1) * root.step;
+    property <length> long: Look.touch + (root.count - 1) * root.step;
+    out property <length> step-x: root.wide ? 0px : root.step;
+    out property <length> step-y: root.wide ? root.step : 0px;
+
+    x: root.wide ? root.across : root.start;
+    y: root.wide ? root.start : root.across;
+    width: root.wide ? Look.touch : root.long;
+    height: root.wide ? root.long : Look.touch;
+}
+
+// Things one below the other that scroll when there are more than fit: with
+// the finger or, on an eInk screen, by as many as are seen.
+export component Roll inherits SwipeGestureHandler {
+    in property <length> content-height;
+    // How tall one of them is.
+    in property <length> step: Look.touch;
+    // What is at the top at first.
+    in property <length> start;
+
+    function clamped(y: length) -> length {
+        clamp(y, min(0px, root.height - root.content-height), 0px)
+    }
+
+    function turn(by: length) {
+        roll.content-y = root.clamped(roll.content-y + by);
+    }
+
+    enabled: Look.still;
+    handle-swipe-up: true;
+    handle-swipe-down: true;
+    swiped => {
+        // One line stays in sight.
+        root.turn(max(1, floor(root.height / root.step) - 1) * root.step * (self.current-position.y < self.pressed-position.y ? -1 : 1));
+    }
+
+    roll := Flickable {
+        interactive: !Look.still;
+        content-height: root.content-height;
+        init => { self.content-y = root.clamped(-root.start); }
+        @children
+    }
+}
+
+// Cells side by side or, beside a wide window, one below the other, that scroll
+// when there are more than fit: with the finger or, on an eInk screen, by as
+// many as are seen.
+export component Strip inherits SwipeGestureHandler {
+    in property <bool> wide;
+    in property <int> count;
+    // As far apart as they have room, if that is asked for: then those that fit
+    // are at the end, by the thumb.
+    in property <bool> spread;
+    out property <length> step: root.spread ? clamp(root.seen / root.count, Look.touch - 4px, 1.5 * Look.touch) : Look.touch;
+    // Where the first is.
+    out property <length> start: root.spread ? max(0px, root.seen - root.long) : 0px;
+    property <length> long: root.count * root.step;
+    property <length> seen: root.wide ? root.height : root.width;
+
+    function turn(on: bool) {
+        // One cell stays in sight.
+        let by = max(1, floor(root.seen / root.step) - 1) * root.step * (on ? -1 : 1);
+        let to = clamp((root.wide ? flick.content-y : flick.content-x) + by, min(0px, root.seen - root.long), 0px);
+        if (root.wide) {
+            flick.content-y = to;
+        } else {
+            flick.content-x = to;
+        }
+    }
+
+    enabled: Look.still;
+    handle-swipe-left: !root.wide;
+    handle-swipe-right: !root.wide;
+    handle-swipe-up: root.wide;
+    handle-swipe-down: root.wide;
+    swiped => {
+        root.turn(root.wide ? self.current-position.y < self.pressed-position.y : self.current-position.x < self.pressed-position.x);
+    }
+
+    flick := Flickable {
+        interactive: !Look.still;
+        content-width: root.wide ? root.width : max(root.width, root.long);
+        content-height: root.wide ? max(root.height, root.long) : root.height;
+        @children
+    }
+}
+
+// A button in a strip, the one at `index`.
+export component StripButton inherits IconButton {
+    in property <bool> wide;
+    in property <int> index;
+    in property <length> start;
+    in property <length> step;
+
+    property <length> at: root.start + root.index * root.step + (root.step - Look.touch) / 2;
+    x: root.wide ? 0px : root.at;
+    y: root.wide ? root.at : 0px;
+}
+
+// A button with a word in it, for what no icon tells.
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { touch.clicked(); }
+
+    height: Look.touch;
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: Icons.save;
+                stroke: Look.on;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: Look.letters;
+            vertical-alignment: center;
+            color: Look.on;
+        }
+    }
+
+    touch := TouchArea { }
+}
+
+// A number to write: a fret, or an element of the drum kit.
+export component Key inherits Rectangle {
+    in property <int> number;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: "Write " + root.number;
+    accessible-checked: root.on;
+    accessible-action-default => { touch.clicked(); }
+
+    width: Look.touch;
+    height: Look.touch;
+    border-radius: 8px;
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
+    opacity: root.enabled || Look.still ? 1 : 0.35;
+
+    if Look.still && root.on: Rectangle {
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: Look.on;
+    }
+
+    Text {
+        text: root.number;
+        font-size: Look.letters + 2px;
+        color: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
+    }
+
+    touch := TouchArea { enabled: root.enabled; }
+}
+
+// One line of a list: a name, and whether it is the chosen one. A markable one
+// can be chosen along with others, by the mark at its end.
+export component Line inherits Rectangle {
+    in property <string> text;
+    in property <bool> chosen;
+    in property <bool> markable;
+    // It has changes that are in no file.
+    in property <bool> worked;
+    callback clicked <=> touch.clicked;
+    callback marked();
+
+    accessible-role: button;
+    accessible-label: root.text;
+    accessible-checked: root.chosen;
+    accessible-action-default => { touch.clicked(); }
+
+    height: Look.touch;
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
+
+    touch := TouchArea { }
+
+    Text {
+        x: 20px;
+        width: parent.width - 72px - (root.worked ? 32px : 0px);
+        height: 100%;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.text;
+        font-size: Look.letters;
+        color: root.chosen ? Look.on : Look.text;
+    }
+
+    if root.markable: IconButton {
+        // As wide as two: it must not be missed for the name.
+        width: 2 * Look.touch;
+        x: parent.width - self.width + 12px;
+        icon: root.chosen ? Icons.box-checked : Icons.box;
+        label: "Also " + root.text;
+        on: root.chosen;
+        clicked => { root.marked(); }
+    }
+
+    if root.worked: Icon {
+        x: parent.width - 72px;
+        y: (parent.height - self.height) / 2;
+        commands: Icons.pencil;
+        stroke: Look.faint;
+    }
+
+    if root.chosen && !root.markable: Icon {
+        x: parent.width - 40px;
+        y: (parent.height - self.height) / 2;
+        commands: Icons.check;
+        stroke: Look.on;
+    }
+}
+
+// Lines that scroll when there are more than fit. One is chosen or, where
+// there are marks, any number of them.
+export component Lines inherits Roll {
+    in property <[string]> names;
+    in property <int> chosen: -1;
+    in property <[bool]> marks;
+    in property <[bool]> worked;
+    callback picked(int);
+    callback marked(int);
+
+    // With the chosen line in sight.
+    start: (root.chosen - 1) * Look.touch;
+    content-height: root.names.length * Look.touch;
+
+    for name[i] in root.names: Line {
+        y: i * Look.touch;
+        width: root.width;
+        text: name;
+        worked: i < root.worked.length && root.worked[i];
+        markable: root.marks.length > 0;
+        chosen: self.markable ? root.marks[i] : i == root.chosen;
+        clicked => { root.picked(i); }
+        marked => { root.marked(i); }
+    }
+}
+
+// What opens over the page, beside the bar: as tall as what is in it, and
+// never over the whole page.
+export component Sheet inherits Rectangle {
+    in property <bool> wide;
+    in property <length> room-width;
+    in property <length> room-height;
+    in property <length> wanted;
+
+    // As wide as a phone at most, in the corner of the buttons.
+    width: root.wide ? min(7 * Look.touch, root.room-width * 0.6) : min(root.room-width, 8 * Look.touch);
+    height: min(root.wanted + 16px, root.room-height * (root.wide ? 1 : 0.6));
+    x: root.room-width - self.width;
+    y: root.room-height - self.height;
+    background: Look.bar;
+    border-top-left-radius: 16px;
+    border-top-right-radius: root.wide ? 0px : 16px;
+    border-width: Look.edge;
+    border-color: Look.text;
+    clip: true;
+
+    Rectangle {
+        y: 8px;
+        height: parent.height - 16px;
+        @children
+    }
+}
+
+// One end of the loop: a drop that hangs below the music, where the finger
+// that drags it doesn't cover the notes.
+export component LoopEnd inherits TouchArea {
+    in property <bool> first;
+    // The end's bottom corner, and how much of the page is seen.
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <length> room-width;
+    in property <length> room-height;
+    // Dragged: where the drop's corner now is.
+    callback dragged(length, length);
+
+    // Where in the drop the finger went down: it stays there.
+    property <length> from-x;
+    property <length> from-y;
+
+    visible: root.at-y > 0px && root.at-y < root.room-height;
+    x: root.at-x - self.width / 2 + (root.first ? -8px : 8px);
+    y: root.at-y;
+    width: 48px;
+    height: 40px;
+
+    pointer-event(e) => {
+        if (e.kind == PointerEventKind.down) {
+            root.from-x = root.mouse-x - (root.at-x - root.x);
+            root.from-y = root.mouse-y;
+        }
+    }
+    moved => {
+        root.dragged(root.x + root.mouse-x - root.from-x, root.y + root.mouse-y - root.from-y);
+    }
+
+    Rectangle {
+        // Whole, also at the end of a line that ends at the screen's edge.
+        x: clamp(root.first ? root.at-x - self.width : root.at-x, 0px, root.room-width - self.width) - root.x;
+        y: 0px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        border-top-right-radius: root.first ? 0px : 10px;
+        border-top-left-radius: root.first ? 10px : 0px;
+        background: Look.loop;
+    }
+}
+
+export global SoundLine {
+    out property <length> tall: 40px + Look.touch;
+}
+
+// A sound set: its name, and under it the kinds of instrument it plays.
+export component SoundRow inherits Rectangle {
+    in property <string> name;
+    in property <bool> removable;
+    in property <bool> acoustic;
+    in property <bool> electric;
+    in property <bool> bass;
+    in property <bool> drums;
+    in property <bool> other;
+    callback picked(int);
+    callback removed();
+
+    height: SoundLine.tall;
+
+    Text {
+        x: 20px;
+        y: 8px;
+        width: parent.width - 32px - Look.touch;
+        height: 32px;
+        vertical-alignment: center;
+        overflow: elide;
+        text: root.name;
+        font-size: Look.letters;
+        color: Look.text;
+    }
+
+    HorizontalLayout {
+        x: 8px;
+        y: 38px;
+        width: parent.width - 16px - Look.touch;
+        height: Look.touch;
+        alignment: space-between;
+
+        IconButton { icon: Icons.acoustic; label: root.name + ", acoustic guitars"; on: root.acoustic; clicked => { root.picked(0); } }
+        IconButton { icon: Icons.electric; label: root.name + ", electric guitars"; on: root.electric; clicked => { root.picked(1); } }
+        IconButton { icon: Icons.bass; label: root.name + ", basses"; on: root.bass; clicked => { root.picked(2); } }
+        IconButton { icon: Icons.drums; label: root.name + ", drums"; on: root.drums; clicked => { root.picked(3); } }
+        IconButton { icon: Icons.other; label: root.name + ", other"; on: root.other; clicked => { root.picked(4); } }
+    }
+
+    if root.removable: IconButton {
+        x: parent.width - self.width - 8px;
+        y: 38px;
+        icon: Icons.bin;
+        label: "Remove " + root.name;
+        clicked => { root.removed(); }
+    }
+}

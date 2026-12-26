@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+// The app's icons, as lines on a 24 x 24 grid: the renderer draws them sharp
+// at any density, and no picture has to be decoded.
+export global Icons {
+    out property <string> folder: "M3 19 V5 H9 L11 7.5 H21 V19 Z";
+    out property <string> tracks: "M9 6 H21 M9 12 H21 M9 18 H21 M3.5 6 H4.5 M3.5 12 H4.5 M3.5 18 H4.5";
+    out property <string> page: "M5 3 H19 V21 H5 Z M8.5 8 H15.5 M8.5 12 H15.5 M8.5 16 H15.5";
+    out property <string> moon: "M20.5 14 A8.7 8.7 0 1 1 10 3.5 A7 7 0 0 0 20.5 14 Z";
+    out property <string> screen: "M6.5 3 H17.5 V21 H6.5 Z M11 17.5 H13";
+    out property <string> cup: "M4.5 9 H16.5 V15 A4 4 0 0 1 12.5 19 H8.5 A4 4 0 0 1 4.5 15 Z M16.5 10.5 H18 A2.4 2.4 0 0 1 18 15.5 H16.5 M8.5 3.5 V5.5 M12.5 3.5 V5.5";
+    // A reader's screen: off, in colour (a drop) and in black on white.
+    out property <string> ink-off: "M5 3 H19 V21 H5 Z M8.5 6.5 H15.5 V16 H8.5 Z";
+    out property <string> ink-colour: "M5 3 H19 V21 H5 Z M12 6.5 L14.6 10.7 A3 3 0 1 1 9.4 10.7 Z";
+    out property <string> ink-mono: "M5 3 H19 V21 H5 Z M12 7.5 A4 4 0 0 1 12 15.5 Z M13 9.5 V13.5 M12 7.5 A4 4 0 0 0 12 15.5";
+    out property <string> pencil: "M4 20 L5.2 15.3 L16 4.5 L19.5 8 L8.7 18.8 Z M13.8 6.7 L17.3 10.2";
+    out property <string> undo: "M8 4.5 L4 8.5 L8 12.5 M4 8.5 H14.5 A5.2 5.2 0 0 1 14.5 19 H8";
+    out property <string> redo: "M16 4.5 L20 8.5 L16 12.5 M20 8.5 H9.5 A5.2 5.2 0 0 0 9.5 19 H16";
+    out property <string> frets: "M3 6 H21 M3 12 H21 M3 18 H21 M8 4 V20 M15 4 V20 M11.4 12 H11.6";
+    out property <string> delete: "M9 5.5 H20.5 V18.5 H9 L3 12 Z M12 9.5 L17 14.5 M17 9.5 L12 14.5";
+    // Notes: two quavers, a half note and a semiquaver.
+    out property <string> note: "M9 17.5 V5.5 H18.5 V15.5 M9 9 H18.5 M9 17.5 A2.6 2.1 0 1 1 8.9 16.8 M18.5 15.5 A2.6 2.1 0 1 1 18.4 14.8";
+    out property <string> longer: "M15 17 V4 M15 17 A3.6 2.9 0 1 1 14.9 16.2";
+    out property <string> shorter: "M11 17 V4 M11 4 C11.5 7 16.5 7.5 15.5 12 M11 8.5 C11.5 11.5 16.5 12 15.5 16.5 M11 17 A3 2.4 0 1 1 10.9 16.3 M6 17 H10 M7 16 H9.5 M7 18 H9.5";
+    out property <string> dot: "M11 17 V4 M11 17 A3 2.4 0 1 1 10.9 16.3 M6 17 H10 M7 16 H9.5 M7 18 H9.5 M17 15.8 A1.2 1.2 0 1 1 16.9 15.8";
+    out property <string> triplet: "M3.5 9 V6 H7 M17 6 H20.5 V9 M9.3 6 H14.7 L11.8 11 A3.9 3.9 0 1 1 8.9 17.2";
+    out property <string> rest: "M9.5 4 L14 9 C11 11.5 11.5 13 14.5 16 C11 14.5 9 17 12.5 20";
+    out property <string> tie: "M4 9.5 C7.5 15.5 16.5 15.5 20 9.5 M4 6 H4.1 M20 6 H20.1";
+    out property <string> hammer: "M3.5 9 C7.5 3.5 16.5 3.5 20.5 9 M9 10.5 V19.5 M15 10.5 V19.5 M9 15 H15";
+    out property <string> slide: "M3 17.5 H6.5 M17.5 6.5 H21 M8.5 16.5 L15.5 7.5";
+    out property <string> bend: "M4.5 18.5 H7 C13 18.5 15.5 14 15.5 5.5 M11.5 9.5 L15.5 5.5 L19.5 9.5";
+    out property <string> mute: "M3.5 18 V6 H6.5 A3.2 3.2 0 0 1 6.5 12.4 H3.5 M13 18 V6 L16.8 12 L20.5 6 V18";
+    out property <string> save: "M12 3.5 V14.5 M7.5 10.5 L12 15 L16.5 10.5 M4 15 V20 H20 V15";
+    out property <string> revert: "M6 9.5 V3 H14 L18.5 7.5 V21 H6 V17 M14 3 V7.5 H18.5 M14.5 14 H3 M6 11 L3 14 L6 17";
+    // Two ends around notes, as the loop has them.
+    out property <string> select: "M6 4 V16 M18 4 V16 M6 16 A2 2 0 1 1 5.9 16 M18 16 A2 2 0 1 0 18.1 16 M9.5 10 H14.5";
+    out property <string> cut: "M8.6 15.4 L18.5 4 M15.4 15.4 L5.5 4 M8.2 15.2 A3 3 0 1 1 8.1 15.1 M15.8 15.2 A3 3 0 1 0 15.9 15.1";
+    out property <string> copy: "M9 8 H20 V21 H9 Z M5.5 16 H4 V3 H15 V4.5";
+    out property <string> paste: "M8 5 H5 V21 H19 V5 H16 M8 3 H16 V7 H8 Z M12 10.5 V17 M9 14 L12 17 L15 14";
+    out property <string> play: "M7 4.5 L19.5 12 L7 19.5 Z";
+    out property <string> pause: "M8.5 5 V19 M15.5 5 V19";
+    out property <string> scroll: "M3.5 6 H12.5 M3.5 12 H12.5 M3.5 18 H12.5 M18 5 V19 M14.5 15.5 L18 19 L21.5 15.5";
+    out property <string> practice: "M4 7 H20 M4 17 H20 M9 4.5 V9.5 M15 14.5 V19.5";
+    out property <string> loop: "M6.5 7 H17 A3 3 0 0 1 20 10 V11 M17.5 17 H7 A3 3 0 0 1 4 14 V13 M9 4 L6 7 L9 10 M15 14 L18 17 L15 20";
+    out property <string> count-in: "M3.5 8 V16 M8 8 V16 M12.5 8 V16 M16.5 7.5 L21.5 12 L16.5 16.5 Z";
+    out property <string> metronome: "M9.5 4 H14.5 L19 20 H5 Z M12 16 L17.5 7";
+    out property <string> minus: "M6 12 H18";
+    out property <string> plus: "M6 12 H18 M12 6 V18";
+    out property <string> sounds: "M4 9.5 H7.5 L12.5 5 V19 L7.5 14.5 H4 Z M16 9 A4.2 4.2 0 0 1 16 15 M18.5 6 A8.5 8.5 0 0 1 18.5 18";
+    out property <string> acoustic: "M21 3 L13.5 10.5 M14.6 9.4 A3.4 3.4 0 0 0 9.4 10.6 A5 5 0 1 0 13.4 14.6 A3.4 3.4 0 0 0 14.6 9.4 M9.2 14.8 L9.3 14.7";
+    out property <string> electric: "M21 3 L13 11 M13 7.5 L16.5 11 L13.5 13.5 L14.5 18 L9.5 16.5 L4.5 21 L3 19.5 L7.5 14.5 L5.5 9.5 L10.5 10.5 Z";
+    out property <string> bass: "M6 9.5 A4.3 4.3 0 0 1 14.6 9.5 C14.6 14 11 18 5.5 20 M9.5 9.5 H10.5 M18.5 7 H19 M18.5 12 H19";
+    out property <string> drums: "M4 11 A8 3 0 0 1 20 11 A8 3 0 0 1 4 11 M4 11 V17.5 A8 3 0 0 0 20 17.5 V11 M8 2.5 L12 9.5 M20 3 L15 8.5";
+    out property <string> other: "M3.5 5 H20.5 V19 H3.5 Z M9.2 13 V19 M14.8 13 V19 M7.7 5 V13 H10.7 V5 M13.3 5 V13 H16.3 V5";
+    out property <string> bin: "M4.5 7 H19.5 M9.5 7 V4.5 H14.5 V7 M6.5 7 L7.5 20 H16.5 L17.5 7";
+    out property <string> file: "M6 3 H14 L18.5 7.5 V21 H6 Z M14 3 V7.5 H18.5 M12 11 V17 M9 14 H15";
+    out property <string> folder-add: "M3 19 V5 H9 L11 7.5 H21 V19 Z M12 10.5 V16 M9.2 13.3 H14.8";
+    out property <string> check: "M5 12.5 L10 17.5 L19 7";
+    out property <string> box: "M5 5 H19 V19 H5 Z";
+    out property <string> box-checked: "M5 5 H19 V19 H5 Z M8.5 12.2 L11 14.7 L15.5 9.5";
+    out property <string> up: "M6 15 L12 9 L18 15";
+    out property <string> down: "M6 9 L12 15 L18 9";
+    out property <string> left: "M15 6 L9 12 L15 18";
+    out property <string> right: "M9 6 L15 12 L9 18";
+}
+
+export component Icon inherits Path {
+    width: 24px;
+    height: 24px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    stroke: white;
+    stroke-width: 2px;
+    stroke-line-cap: round;
+}

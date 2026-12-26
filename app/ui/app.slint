@@ -1,0 +1,1020 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
+
+import { Icon, Icons } from "icons.slint";
+import { Bar, Choice, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip, StripButton } from "parts.slint";
+
+export { Ink, Look }
+
+// One tile of the page, in logical pixels at the zoom it was drawn for.
+export struct Tile {
+    x: length,
+    y: length,
+    size: length,
+    image: image,
+}
+
+// A sheet of paper under the tiles, in the same pixels: the page keeps its
+// colour while its tiles are drawn again.
+export struct Paper {
+    y: length,
+    width: length,
+    height: length,
+}
+
+// Where the sound is, in the same pixels: a line through its line of music,
+// and the beat being heard. On an eInk screen only the line of music, while it
+// goes on.
+export struct Cursor {
+    shown: bool,
+    x: length,
+    top: length,
+    height: length,
+    beat-x: length,
+    beat-width: length,
+}
+
+// A part of a line of music that is played over and over, in the same pixels.
+export struct Stretch {
+    x: length,
+    y: length,
+    width: length,
+    height: length,
+}
+
+// Where the pencil is, in the same pixels: a beat, and in it a string.
+export struct Caret {
+    shown: bool,
+    x: length,
+    width: length,
+    top: length,
+    height: length,
+    string-top: length,
+    string-height: length,
+}
+
+// What the pencil does besides writing notes.
+export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, hammer, slide, bend, mute, delete, select, cut, copy, paste }
+
+// What the caret's note and beat are.
+export struct Marks {
+    rest: bool,
+    tie: bool,
+    dot: bool,
+    triplet: bool,
+    hammer: bool,
+    slide: bool,
+    bend: bool,
+    mute: bool,
+}
+
+// What is open over the page.
+export enum Panel { none, files, tracks, sounds, save }
+
+// The second bar of buttons, beside the first: one at a time, as each takes a
+// line of music from the page.
+export enum Row { none, screen, practice }
+
+// A sound set, and the kinds of instrument it is picked for: acoustic and
+// electric guitars, basses, drums and the rest.
+export struct SoundSet {
+    name: string,
+    // Whether the user added it, and so can remove it.
+    added: bool,
+    acoustic: bool,
+    electric: bool,
+    bass: bool,
+    drums: bool,
+    other: bool,
+}
+
+export component AppWindow inherits Window {
+    title: "OxiGuitar";
+    background: Look.behind;
+    preferred-width: 411px;
+    preferred-height: 860px;
+
+    in property <bool> has-document;
+    // One sentence over the page, until it is tapped or replaced.
+    in-out property <string> message;
+
+    in property <[Tile]> tiles;
+    in property <[Paper]> papers;
+    in property <color> paper-colour;
+    in property <length> canvas-width;
+    in property <length> canvas-height;
+    // The zoom on top of the tiles' own: 1 but for a pinch under way, and
+    // until the page engraved at the new zoom replaces the old one.
+    in-out property <float> live: 1;
+    in-out property <length> view-x <=> page.content-x;
+    in-out property <length> view-y <=> page.content-y;
+    out property <length> view-width: page.width;
+    out property <length> view-height: page.height;
+
+    // The songs opened last, the open one first.
+    in property <[string]> recent;
+    // Those with changes that are in no file, and whether the open one is.
+    in property <[bool]> recent-worked;
+    in property <bool> worked;
+    // What it can be saved as, and what each would lose, in lines.
+    in property <[string]> formats;
+    in property <[string]> losses;
+    in property <[string]> tracks;
+    // Which of them are on the page, and the first of those.
+    in property <[bool]> shown-tracks;
+    in property <int> first-track;
+    // The page as on paper, rather than as wide as the screen.
+    in property <bool> pages;
+    in property <bool> dark;
+    // Whether the screen stays on while nobody touches it.
+    in property <bool> awake;
+
+    // Whether it plays, or is about to.
+    in property <bool> playing;
+    // Whether the page goes on by itself, without a sound.
+    in property <bool> scrolling;
+    in property <Cursor> cursor;
+    // The bars played over and over, a stretch for each line of music; with the
+    // pencil, what is selected.
+    in property <[Stretch]> loop;
+    in property <bool> count-in;
+    in property <bool> metronome;
+    // In percent.
+    in property <int> speed: 100;
+    in property <[SoundSet]> sounds;
+
+    // The pencil is on: a tap puts the caret, and buttons change the song.
+    in property <bool> editing;
+    in property <Caret> caret;
+    in property <bool> can-undo;
+    in property <bool> can-redo;
+    // What can be written at the caret, and which of it is there, or -1.
+    in property <[int]> keys;
+    in property <int> key-here: -1;
+    in property <Marks> marks;
+    in property <bool> can-delete;
+    // Whether an effect has a note to be on.
+    in property <bool> can-mark;
+    in property <bool> can-copy;
+    in property <bool> can-paste;
+    // Whether what is above the bar for editing is there. A phone has room for
+    // the frets alone, and opens the other tools when they are asked for.
+    in-out property <bool> tools: true;
+    in-out property <bool> more;
+    // Nothing is changed while it plays or scrolls.
+    property <bool> edits: root.editing && !root.playing && !root.scrolling;
+
+    // Whether the bar is there; without it the page has the whole screen.
+    in-out property <bool> bar: true;
+    in-out property <Panel> panel: Panel.none;
+    in-out property <Row> beside: Row.none;
+
+    callback open();
+    callback reopen(int);
+    callback save();
+    callback save-as(int);
+    // Back to the song as its file is.
+    callback revert();
+    callback view-changed();
+    callback resized();
+    // Two fingers that moved apart, or together, this much were lifted.
+    callback pinched(float);
+    // On an eInk screen: one finger that moved this far was lifted.
+    callback turned(length, length);
+    // One track alone, or one more or fewer with the others.
+    callback choose-track(int);
+    callback mark-track(int);
+    callback switch-pages();
+    callback switch-dark();
+    callback switch-awake();
+    callback switch-ink();
+    callback play();
+    callback scroll();
+    // A set was picked, or no longer, for one of its kinds, in their order.
+    callback pick-sound(int, int);
+    callback remove-sound(int);
+    // Adds a set: a folder (SFZ), or a file (SoundFont).
+    callback add-sound(bool);
+    callback switch-loop();
+    // An end of the loop, its first or its last, was dragged to a point.
+    callback move-loop(bool, length, length);
+    callback switch-count-in();
+    callback switch-metronome();
+    callback change-speed(int);
+    callback switch-editing();
+    callback write-note(int);
+    callback use-tool(Tool);
+    callback undo();
+    callback redo();
+    // A point of the page was tapped, in the pixels of `cursor` and `live`.
+    callback tapped(length, length);
+    // The screen can show another frame while it plays or scrolls.
+    callback frame();
+    // A panel came or went: the system's Back closes one that is there.
+    callback covered(bool);
+
+    changed panel => { root.covered(self.panel != Panel.none); }
+
+    // Moves with every frame the screen shows, and only while something does.
+    // Never on an eInk screen, which sleeps from one line of music to the next.
+    property <duration> tick: !Look.still && (root.playing || root.scrolling) ? animation-tick() : 0ms;
+    changed tick => { root.frame(); }
+
+    // As Android tells a tablet: by its shorter side, however it is turned.
+    property <bool> large: min(root.width, root.height) >= 600px;
+    changed large => { Look.large = self.large; }
+    init => { Look.large = self.large; }
+
+    // Whether only the line of music is told, not the beat.
+    property <bool> by-line: Look.still && (root.playing || root.scrolling);
+
+    // What the buttons of the pencil's tools show.
+    pure function lit(tool: Tool) -> bool {
+        tool == Tool.rest ? root.marks.rest : tool == Tool.tie ? root.marks.tie : tool == Tool.dot ? root.marks.dot : tool == Tool.triplet ? root.marks.triplet : tool == Tool.hammer ? root.marks.hammer : tool == Tool.slide ? root.marks.slide : tool == Tool.bend ? root.marks.bend : tool == Tool.mute ? root.marks.mute : tool == Tool.select && root.loop.length > 0
+    }
+    pure function able(tool: Tool) -> bool {
+        root.edits && (tool == Tool.cut || tool == Tool.copy ? root.can-copy : tool == Tool.hammer || tool == Tool.slide || tool == Tool.bend || tool == Tool.mute ? root.can-mark : tool != Tool.paste || root.can-paste)
+    }
+
+    // The bar is where the thumb is: at the bottom of a tall window, at the
+    // right of a wide one, whose height is worth more.
+    // A tablet is high enough for it at the bottom, where every button has room.
+    property <bool> wide: root.width > root.height && !root.large;
+    // How many buttons the bar has room for. Those for the screen and for
+    // practice are in it when they fit, practice first, which is used while
+    // playing; else one button each opens them in a second bar.
+    // They may overlap by a hair: 14 fit a tablet of 800 pixels.
+    property <int> room: 1 + floor(((root.wide ? area.height : area.width) - Look.touch) / (Look.touch - 4px));
+    property <bool> practice-in: root.room >= 14;
+    property <bool> screen-in: root.room >= 17;
+    property <int> screen-at: 4;
+    property <int> practice-at: root.screen-at + (root.screen-in ? 4 : 1);
+    property <int> count: root.practice-at + (root.practice-in ? 7 : 1) + 2;
+    // The pencil's own buttons take the places of those for the screen and for
+    // practice, so that all the others stay where they are.
+    property <int> pencil-at: 3;
+    property <bool> second: !root.editing && ((root.beside == Row.screen && !root.screen-in) || (root.beside == Row.practice && !root.practice-in));
+    // The strip of frets, next to the bar.
+    property <bool> strip: root.editing && root.tools;
+    // The other tools, beyond the strip.
+    property <bool> toolbox: root.strip && (root.large || root.more);
+    property <int> rows: 1 + (root.second ? 1 : 0) + (root.strip ? 1 : 0) + (root.toolbox ? 1 : 0);
+    property <length> bars: root.has-document && root.bar ? root.rows * Look.touch : 0px;
+    property <length> bar-width: root.wide ? root.bars : 0px;
+    property <length> bar-height: root.wide ? 0px : root.bars;
+
+    area := Rectangle {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top;
+        width: root.width - self.x - root.safe-area-insets.right;
+        height: root.height - self.y - root.safe-area-insets.bottom;
+
+        view := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width - root.bar-width;
+            height: parent.height - root.bar-height;
+            clip: true;
+            // Below a song shorter than the screen the sheet goes on.
+            background: root.has-document && !root.pages ? root.paper-colour : transparent;
+
+            pinch := ScaleRotateGestureHandler {
+                property <length> start-x;
+                property <length> start-y;
+                property <length> at-x;
+                property <length> at-y;
+                property <float> from: 1;
+
+                started => {
+                    self.from = root.live;
+                    self.start-x = page.content-x;
+                    self.start-y = page.content-y;
+                    self.at-x = self.center.x;
+                    self.at-y = self.center.y;
+                }
+                updated => {
+                    // An eInk screen shows it once, when the fingers lift.
+                    if (Look.still) {
+                        return;
+                    }
+                    root.live = self.from * self.scale;
+                    // What was under the fingers stays under them.
+                    page.content-x = self.center.x - (self.at-x - self.start-x) * self.scale;
+                    page.content-y = self.center.y - (self.at-y - self.start-y) * self.scale;
+                }
+                ended => { root.pinched(Look.still ? self.scale : root.live); }
+
+                swipe := SwipeGestureHandler {
+                    enabled: Look.still;
+                    handle-swipe-up: true;
+                    handle-swipe-down: true;
+                    handle-swipe-left: true;
+                    handle-swipe-right: true;
+                    swiped => {
+                        root.turned(self.current-position.x - self.pressed-position.x, self.current-position.y - self.pressed-position.y);
+                    }
+
+                    page := Flickable {
+                        interactive: !Look.still;
+                        // A page narrower than the screen is in its middle.
+                        property <length> left: max(0px, (self.width - root.canvas-width * root.live) / 2);
+
+                        content-width: max(self.width, root.canvas-width * root.live);
+                        content-height: max(self.height, root.canvas-height * root.live);
+                        changed content-x => { root.view-changed(); }
+                        changed content-y => { root.view-changed(); }
+                        changed width => { root.resized(); }
+                        changed height => { root.resized(); }
+
+                        TouchArea {
+                            clicked => {
+                                root.tapped(self.mouse-x - page.left, self.mouse-y);
+                            }
+                        }
+
+                        for p in root.papers: Rectangle {
+                            x: page.left;
+                            y: p.y * root.live;
+                            width: p.width * root.live;
+                            height: p.height * root.live;
+                            background: root.paper-colour;
+                        }
+
+                        // On whole pixels of the screen, or the notes blur and
+                        // the tiles' edges show.
+                        for t in root.tiles: Image {
+                            x: round((page.left + t.x * root.live + page.content-x) / 1phx) * 1phx - page.content-x;
+                            y: round((t.y * root.live + page.content-y) / 1phx) * 1phx - page.content-y;
+                            width: t.size * root.live;
+                            height: t.size * root.live;
+                            source: t.image;
+                        }
+
+                        // On an eInk screen nothing else tells a sheet from the
+                        // next.
+                        for p in Look.still && root.pages ? root.papers : []: Rectangle {
+                            x: page.left;
+                            y: p.y * root.live;
+                            width: p.width * root.live;
+                            height: p.height * root.live;
+                            border-width: Look.edge;
+                            border-color: Look.text;
+                        }
+
+                        for l in root.loop: Rectangle {
+                            x: page.left + l.x * root.live;
+                            y: l.y * root.live;
+                            width: l.width * root.live;
+                            height: l.height * root.live;
+                            background: Look.still ? transparent : Look.loop.with-alpha(0.14);
+                            border-width: Look.edge;
+                            border-color: Look.loop;
+                        }
+
+                        if root.cursor.shown && !root.by-line: Rectangle {
+                            x: page.left + root.cursor.beat-x * root.live;
+                            y: root.cursor.top * root.live;
+                            width: root.cursor.beat-width * root.live;
+                            height: root.cursor.height * root.live;
+                            border-radius: 2px;
+                            background: Look.still ? transparent : Look.cursor.with-alpha(0.15);
+                            border-width: Look.edge;
+                            border-color: Look.cursor;
+                        }
+                        if root.cursor.shown && !Look.still: Rectangle {
+                            x: page.left + root.cursor.x * root.live - 1px;
+                            y: root.cursor.top * root.live;
+                            width: 2px;
+                            height: root.cursor.height * root.live;
+                            background: Look.cursor;
+                        }
+                        // The caret: the beat lightly, and in it the string
+                        // that is written on.
+                        if root.caret.shown: Rectangle {
+                            x: page.left + root.caret.x * root.live;
+                            y: root.caret.top * root.live;
+                            width: root.caret.width * root.live;
+                            height: root.caret.height * root.live;
+                            border-radius: 2px;
+                            background: Look.still ? transparent : Look.cursor.with-alpha(0.12);
+                            border-width: Look.still ? 1px : 0px;
+                            border-color: Look.cursor;
+                        }
+                        if root.caret.shown: Rectangle {
+                            x: page.left + root.caret.x * root.live - 2px;
+                            y: root.caret.string-top * root.live - 2px;
+                            width: root.caret.width * root.live + 4px;
+                            height: root.caret.string-height * root.live + 4px;
+                            border-radius: 3px;
+                            border-width: 2px;
+                            border-color: Look.cursor;
+                        }
+                        // At the screen's edge, beside the whole line of music.
+                        if root.cursor.shown && root.by-line: Rectangle {
+                            x: -page.content-x;
+                            y: root.cursor.top * root.live;
+                            width: 6px;
+                            height: root.cursor.height * root.live;
+                            background: Look.cursor;
+                        }
+                    }
+                }
+            }
+        }
+
+        // The loop's two ends, to drag as those of a selected text.
+        if root.loop.length > 0: LoopEnd {
+            first: true;
+            at-x: view.x + page.content-x + page.left + root.loop[0].x * root.live;
+            at-y: view.y + page.content-y + (root.loop[0].y + root.loop[0].height) * root.live;
+            room-width: view.width;
+            room-height: view.height;
+            dragged(x, y) => {
+                root.move-loop(true, x - view.x - page.content-x - page.left, y - view.y - page.content-y);
+            }
+        }
+        if root.loop.length > 0: LoopEnd {
+            property <Stretch> end: root.loop[root.loop.length - 1];
+            at-x: view.x + page.content-x + page.left + (self.end.x + self.end.width) * root.live;
+            at-y: view.y + page.content-y + (self.end.y + self.end.height) * root.live;
+            room-width: view.width;
+            room-height: view.height;
+            dragged(x, y) => {
+                root.move-loop(false, x - view.x - page.content-x - page.left, y - view.y - page.content-y);
+            }
+        }
+
+        if !root.has-document: Lines {
+            y: 24px;
+            height: open.y - self.y - 24px;
+            names: root.recent;
+            worked: root.recent-worked;
+            picked(i) => { root.reopen(i); }
+        }
+
+        open := IconButton {
+            visible: !root.has-document;
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.6;
+            width: 88px;
+            height: 88px;
+            border-radius: 44px;
+            border-width: 2px;
+            border-color: Look.faint;
+            icon: Icons.folder;
+            size: 36px;
+            label: "Open a file";
+            clicked => { root.open(); }
+        }
+
+        // Without the bar: what brings it back, faint over the page.
+        if root.has-document && !root.bar: IconButton {
+            // Where the one that hid it was.
+            x: parent.width - self.width - (root.wide ? 0px : (root.count - 1) * Look.step(parent.width, root.count));
+            y: parent.height - self.height - (root.wide ? (root.count - 1) * Look.step(parent.height, root.count) : 0px);
+            background: Look.still ? Look.bar : #2b2c30a0;
+            border-width: Look.edge;
+            border-color: Look.text;
+            icon: root.wide ? Icons.left : Icons.up;
+            label: "Show the buttons";
+            clicked => { root.bar = true; }
+        }
+
+        if root.has-document && root.bar: bar := Bar {
+            wide: root.wide;
+            count: root.count;
+            x: root.wide ? parent.width - self.width : 0px;
+            y: root.wide ? 0px : parent.height - self.height;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+
+            IconButton {
+                x: bar.start-x;
+                y: bar.start-y;
+                icon: root.wide ? Icons.right : Icons.down;
+                label: "Hide the buttons";
+                clicked => {
+                    root.panel = Panel.none;
+                    root.bar = false;
+                }
+            }
+            IconButton {
+                x: bar.start-x + 1 * bar.step-x;
+                y: bar.start-y + 1 * bar.step-y;
+                icon: Icons.folder;
+                label: "Files";
+                on: root.panel == Panel.files;
+                clicked => { root.panel = root.panel == Panel.files ? Panel.none : Panel.files; }
+            }
+            IconButton {
+                x: bar.start-x + 2 * bar.step-x;
+                y: bar.start-y + 2 * bar.step-y;
+                icon: Icons.tracks;
+                label: "Tracks";
+                on: root.panel == Panel.tracks;
+                clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
+            }
+            IconButton {
+                x: bar.start-x + root.pencil-at * bar.step-x;
+                y: bar.start-y + root.pencil-at * bar.step-y;
+                icon: Icons.pencil;
+                label: "Edit";
+                on: root.editing;
+                clicked => { root.switch-editing(); }
+            }
+            if root.editing: IconButton {
+                x: bar.start-x + (root.pencil-at + 1) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 1) * bar.step-y;
+                icon: Icons.undo;
+                label: "Undo";
+                enabled: root.edits && root.can-undo;
+                clicked => { root.undo(); }
+            }
+            if root.editing: IconButton {
+                x: bar.start-x + (root.pencil-at + 2) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 2) * bar.step-y;
+                icon: Icons.redo;
+                label: "Redo";
+                enabled: root.edits && root.can-redo;
+                clicked => { root.redo(); }
+            }
+            for tool[i] in root.editing && root.large ? [
+                { tool: Tool.select, icon: Icons.select, label: "Select" },
+                { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
+                { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
+                { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
+            ] : []: IconButton {
+                x: bar.start-x + (root.pencil-at + 3 + i) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 3 + i) * bar.step-y;
+                icon: tool.icon;
+                label: tool.label;
+                enabled: root.able(tool.tool);
+                on: root.lit(tool.tool);
+                clicked => { root.use-tool(tool.tool); }
+            }
+            if root.editing && root.large: IconButton {
+                x: bar.start-x + (root.pencil-at + 7) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 7) * bar.step-y;
+                icon: Icons.save;
+                label: "Save";
+                enabled: root.worked;
+                clicked => { root.save(); }
+            }
+            if !root.editing && !root.screen-in: IconButton {
+                x: bar.start-x + root.screen-at * bar.step-x;
+                y: bar.start-y + root.screen-at * bar.step-y;
+                icon: Icons.screen;
+                label: "Screen";
+                on: root.beside == Row.screen;
+                clicked => { root.beside = root.beside == Row.screen ? Row.none : Row.screen; }
+            }
+            if !root.editing && !root.practice-in: IconButton {
+                x: bar.start-x + root.practice-at * bar.step-x;
+                y: bar.start-y + root.practice-at * bar.step-y;
+                icon: Icons.practice;
+                label: "Practice";
+                on: root.beside == Row.practice;
+                clicked => { root.beside = root.beside == Row.practice ? Row.none : Row.practice; }
+            }
+            if root.editing: IconButton {
+                x: bar.start-x + (root.count - 2) * bar.step-x;
+                y: bar.start-y + (root.count - 2) * bar.step-y;
+                icon: Icons.frets;
+                label: "Tools";
+                on: root.tools;
+                clicked => { root.tools = !root.tools; }
+            }
+            if !root.editing: IconButton {
+                x: bar.start-x + (root.count - 2) * bar.step-x;
+                y: bar.start-y + (root.count - 2) * bar.step-y;
+                icon: root.scrolling ? Icons.pause : Icons.scroll;
+                label: root.scrolling ? "Stop scrolling" : "Scroll";
+                clicked => { root.scroll(); }
+            }
+            IconButton {
+                x: bar.start-x + (root.count - 1) * bar.step-x;
+                y: bar.start-y + (root.count - 1) * bar.step-y;
+                icon: root.playing ? Icons.pause : Icons.play;
+                filled: !root.playing;
+                label: root.playing ? "Pause" : "Play";
+                clicked => { root.play(); }
+            }
+        }
+
+        if root.has-document && root.bar && root.strip: Bar {
+            wide: root.wide;
+            count: 2;
+            x: root.wide ? parent.width - 2 * Look.touch : 0px;
+            y: root.wide ? 0px : parent.height - 2 * Look.touch;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+
+            IconButton {
+                x: 0px;
+                y: 0px;
+                icon: Icons.delete;
+                label: "Delete";
+                enabled: root.edits && root.can-delete;
+                clicked => { root.use-tool(Tool.delete); }
+            }
+            Strip {
+                property <length> beside: root.large ? Look.touch : 2 * Look.touch;
+                x: root.wide ? 0px : Look.touch;
+                y: root.wide ? Look.touch : 0px;
+                width: parent.width - (root.wide ? 0px : self.beside);
+                height: parent.height - (root.wide ? self.beside : 0px);
+                wide: root.wide;
+                count: root.keys.length;
+
+                for key[i] in root.keys: Key {
+                    x: root.wide ? 0px : i * Look.touch;
+                    y: root.wide ? i * Look.touch : 0px;
+                    number: key;
+                    on: key == root.key-here;
+                    enabled: root.edits;
+                    clicked => { root.write-note(key); }
+                }
+            }
+            if !root.large: IconButton {
+                x: parent.width - self.width;
+                y: parent.height - self.height;
+                icon: Icons.note;
+                label: "More tools";
+                on: root.more;
+                clicked => { root.more = !root.more; }
+            }
+        }
+
+        if root.has-document && root.bar && root.toolbox: Bar {
+            wide: root.wide;
+            count: 2;
+            x: root.wide ? parent.width - 3 * Look.touch : 0px;
+            y: root.wide ? 0px : parent.height - 3 * Look.touch;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+
+            box := Strip {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                wide: root.wide;
+                spread: true;
+                count: root.large ? 14 : 18;
+
+                for tool[i] in [
+                    { tool: Tool.left, icon: Icons.left, label: "Beat before" },
+                    { tool: Tool.up, icon: Icons.up, label: "String above" },
+                    { tool: Tool.down, icon: Icons.down, label: "String below" },
+                    { tool: Tool.right, icon: Icons.right, label: "Next beat" },
+                    { tool: Tool.rest, icon: Icons.rest, label: "Rest" },
+                    { tool: Tool.tie, icon: Icons.tie, label: "Tie" },
+                    { tool: Tool.longer, icon: Icons.longer, label: "Longer" },
+                    { tool: Tool.shorter, icon: Icons.shorter, label: "Shorter" },
+                    { tool: Tool.dot, icon: Icons.dot, label: "Dot" },
+                    { tool: Tool.triplet, icon: Icons.triplet, label: "Triplet" },
+                    { tool: Tool.hammer, icon: Icons.hammer, label: "Hammer-on or pull-off" },
+                    { tool: Tool.slide, icon: Icons.slide, label: "Slide" },
+                    { tool: Tool.bend, icon: Icons.bend, label: "Bend" },
+                    { tool: Tool.mute, icon: Icons.mute, label: "Palm mute" },
+                ]: StripButton {
+                    wide: root.wide;
+                    index: i;
+                    start: box.start;
+                    step: box.step;
+                    icon: tool.icon;
+                    label: tool.label;
+                    enabled: root.able(tool.tool);
+                    on: root.lit(tool.tool);
+                    clicked => { root.use-tool(tool.tool); }
+                }
+                // Those a tablet has in its bar.
+                for tool[i] in root.large ? [] : [
+                    { tool: Tool.select, icon: Icons.select, label: "Select" },
+                    { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
+                    { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
+                    { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
+                ]: StripButton {
+                    wide: root.wide;
+                    index: 14 + i;
+                    start: box.start;
+                    step: box.step;
+                    icon: tool.icon;
+                    label: tool.label;
+                    enabled: root.able(tool.tool);
+                    on: root.lit(tool.tool);
+                    clicked => { root.use-tool(tool.tool); }
+                }
+            }
+        }
+
+        // The second bar, behind the buttons that have no room in the first.
+        if root.has-document && root.bar && root.second: Bar {
+            wide: root.wide;
+            count: 7;
+            x: root.wide ? view.width : 0px;
+            y: root.wide ? 0px : view.height;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+        }
+
+        if root.has-document && root.bar && !root.editing && (root.screen-in || root.beside == Row.screen): screen := Group {
+            wide: root.wide;
+            count: 4;
+            edge: root.wide ? parent.height : parent.width;
+            first: root.screen-in ? root.screen-at : -1;
+            of: root.count;
+            across: root.wide ? (root.screen-in ? parent.width - Look.touch : view.width) : (root.screen-in ? parent.height - Look.touch : view.height);
+
+            IconButton {
+                x: 0px;
+                y: 0px;
+                icon: Icons.page;
+                label: "Pages";
+                on: root.pages;
+                clicked => { root.switch-pages(); }
+            }
+            IconButton {
+                x: 1 * screen.step-x;
+                y: 1 * screen.step-y;
+                icon: Icons.moon;
+                label: "Dark page";
+                on: root.dark;
+                clicked => { root.switch-dark(); }
+            }
+            IconButton {
+                x: 2 * screen.step-x;
+                y: 2 * screen.step-y;
+                icon: Icons.cup;
+                label: "Keep the screen on";
+                on: root.awake;
+                clicked => { root.switch-awake(); }
+            }
+            IconButton {
+                x: 3 * screen.step-x;
+                y: 3 * screen.step-y;
+                icon: Look.ink == Ink.colour ? Icons.ink-colour : Look.ink == Ink.mono ? Icons.ink-mono : Icons.ink-off;
+                label: "eInk";
+                on: Look.still;
+                clicked => { root.switch-ink(); }
+            }
+        }
+
+        if root.has-document && root.bar && !root.editing && (root.practice-in || root.beside == Row.practice): practice := Group {
+            wide: root.wide;
+            count: 7;
+            edge: root.wide ? parent.height : parent.width;
+            first: root.practice-in ? root.practice-at : -1;
+            of: root.count;
+            across: root.wide ? (root.practice-in ? parent.width - Look.touch : view.width) : (root.practice-in ? parent.height - Look.touch : view.height);
+
+            IconButton {
+                x: 0px;
+                y: 0px;
+                icon: Icons.loop;
+                label: "Loop";
+                on: root.loop.length > 0;
+                clicked => { root.switch-loop(); }
+            }
+            IconButton {
+                x: 1 * practice.step-x;
+                y: 1 * practice.step-y;
+                icon: Icons.count-in;
+                label: "Count-in";
+                on: root.count-in;
+                clicked => { root.switch-count-in(); }
+            }
+            IconButton {
+                x: 2 * practice.step-x;
+                y: 2 * practice.step-y;
+                icon: Icons.metronome;
+                label: "Metronome";
+                on: root.metronome;
+                clicked => { root.switch-metronome(); }
+            }
+            IconButton {
+                x: 3 * practice.step-x;
+                y: 3 * practice.step-y;
+                icon: Icons.minus;
+                label: "Slower";
+                clicked => { root.change-speed(root.speed - 5); }
+            }
+            // A tap on the number is back to the song's own speed.
+            Rectangle {
+                x: 4 * practice.step-x;
+                y: 4 * practice.step-y;
+                width: Look.touch;
+                height: Look.touch;
+                accessible-role: button;
+                accessible-label: "Speed";
+                accessible-value: root.speed;
+                accessible-action-default => { reset.clicked(); }
+                Text {
+                    text: root.speed + "%";
+                    font-size: Look.letters - 1px;
+                    color: root.speed == 100 ? Look.text : Look.on;
+                }
+                reset := TouchArea {
+                    clicked => { root.change-speed(100); }
+                }
+            }
+            IconButton {
+                x: 5 * practice.step-x;
+                y: 5 * practice.step-y;
+                icon: Icons.plus;
+                label: "Faster";
+                clicked => { root.change-speed(root.speed + 5); }
+            }
+            IconButton {
+                x: 6 * practice.step-x;
+                y: 6 * practice.step-y;
+                icon: Icons.sounds;
+                label: "Sounds";
+                on: root.panel == Panel.sounds;
+                clicked => { root.panel = root.panel == Panel.sounds ? Panel.none : Panel.sounds; }
+            }
+        }
+
+        // A tap beside an open panel closes it, and does nothing else.
+        if root.panel != Panel.none: TouchArea {
+            width: view.width;
+            height: view.height;
+            clicked => { root.panel = Panel.none; }
+        }
+
+        if root.panel == Panel.files: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: (root.recent.length + 1) * Look.touch;
+
+            Lines {
+                y: 0px;
+                height: parent.height - Look.touch;
+                names: root.recent;
+                worked: root.recent-worked;
+                chosen: 0;
+                picked(i) => {
+                    root.panel = Panel.none;
+                    root.reopen(i);
+                }
+            }
+            // The nearest to the thumb.
+            HorizontalLayout {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: Look.touch;
+                alignment: space-around;
+
+                IconButton {
+                    icon: Icons.folder;
+                    label: "Open a file";
+                    clicked => {
+                        root.panel = Panel.none;
+                        root.open();
+                    }
+                }
+                if root.worked: IconButton {
+                    icon: Icons.save;
+                    label: "Save";
+                    clicked => {
+                        root.panel = Panel.none;
+                        root.save();
+                    }
+                }
+                // It can be undone, as long as the app isn't ended.
+                if root.worked && root.edits: IconButton {
+                    icon: Icons.revert;
+                    label: "Back to the file";
+                    clicked => {
+                        root.panel = Panel.none;
+                        root.revert();
+                    }
+                }
+            }
+        }
+
+        // What saving would lose, before it does. Beside it nothing is saved.
+        if root.panel == Panel.save: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: lost.preferred-height + 24px + Look.touch;
+
+            Roll {
+                y: 0px;
+                height: parent.height - Look.touch;
+                step: 1.4 * Look.letters;
+                content-height: lost.preferred-height + 16px;
+
+                lost := VerticalLayout {
+                    x: 20px;
+                    y: 8px;
+                    width: parent.width - 40px;
+                    spacing: 6px;
+                    for line in root.losses: Text {
+                        text: line;
+                        color: Look.text;
+                        font-size: Look.letters;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: Look.touch;
+
+                for format[i] in root.formats: Choice {
+                    text: format;
+                    label: "Save as " + format;
+                    clicked => { root.save-as(i); }
+                }
+            }
+        }
+
+        if root.panel == Panel.tracks: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: root.tracks.length * Look.touch;
+
+            Lines {
+                names: root.tracks;
+                chosen: root.first-track;
+                // The only one can't be taken away.
+                marks: root.tracks.length > 1 ? root.shown-tracks : [];
+                picked(i) => {
+                    root.panel = Panel.none;
+                    root.choose-track(i);
+                }
+                marked(i) => { root.mark-track(i); }
+            }
+        }
+
+        if root.panel == Panel.sounds: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: root.sounds.length * SoundLine.tall + Look.touch;
+
+            Roll {
+                y: 0px;
+                height: parent.height - Look.touch;
+                content-height: root.sounds.length * SoundLine.tall;
+                step: SoundLine.tall;
+
+                for set[i] in root.sounds: SoundRow {
+                    y: i * SoundLine.tall;
+                    width: parent.width;
+                    name: set.name;
+                    removable: set.added;
+                    acoustic: set.acoustic;
+                    electric: set.electric;
+                    bass: set.bass;
+                    drums: set.drums;
+                    other: set.other;
+                    picked(kind) => { root.pick-sound(i, kind); }
+                    removed => { root.remove-sound(i); }
+                }
+            }
+            IconButton {
+                x: parent.width / 2 - self.width - 20px;
+                y: parent.height - self.height;
+                icon: Icons.folder-add;
+                label: "Add a folder";
+                clicked => { root.add-sound(true); }
+            }
+            IconButton {
+                x: parent.width / 2 + 20px;
+                y: parent.height - self.height;
+                icon: Icons.file;
+                label: "Add a file";
+                clicked => { root.add-sound(false); }
+            }
+        }
+
+        // It would cover the buttons of a sheet, and waits until that is closed.
+        if root.message != "" && root.panel == Panel.none: Rectangle {
+            x: (view.width - self.width) / 2;
+            y: view.height - self.height - 16px;
+            width: min(view.width - 32px, 560px);
+            height: words.preferred-height + 24px;
+            background: Look.note;
+            border-width: Look.edge;
+            border-color: Look.text;
+            border-radius: 8px;
+            words := Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: root.message;
+                color: Look.still ? Look.text : white;
+                font-size: Look.letters - 2px;
+                wrap: word-wrap;
+            }
+            TouchArea {
+                clicked => { root.message = ""; }
+            }
+        }
+    }
+}

@@ -1,0 +1,47 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- No permission at all: the file picker and other apps give access to the
+     one file they hand over. The version comes from Cargo.toml (build-apk.sh). -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.mateusrdp.oxiguitar">
+    <uses-sdk android:minSdkVersion="26" android:targetSdkVersion="36" />
+    <!-- Libraries stay in the APK, uncompressed and aligned, and are used from
+         there. No backup: nothing here is worth sending to anyone's server. -->
+    <application
+        android:label="OxiGuitar"
+        android:icon="@mipmap/icon"
+        android:hasCode="true"
+        android:allowBackup="false"
+        android:extractNativeLibs="false"
+        android:enableOnBackInvokedCallback="true"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
+        <!-- Rotation and the like reach the window as a new size: the activity
+             isn't made again. One activity, however a file is opened: the
+             native side is one per process. -->
+        <activity
+            android:name=".MainActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|uiMode|keyboard|keyboardHidden|navigation|fontScale|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="oxiguitar" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- Guitar Pro files have no type of their own on Android: file
+                 managers call them application/octet-stream, or, for Guitar Pro
+                 6's .gpx, the type of GPS tracks. -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+                <data android:mimeType="application/x-guitar-pro" />
+                <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="audio/midi" />
+                <data android:mimeType="audio/mid" />
+                <data android:mimeType="audio/x-midi" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
