@@ -29,5 +29,8 @@ button there too.
 | Play and pause from one button. The cursor follows the audio clock: it shows the beat that is heard | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_line_moves_with_the_time_between_columns`, `the_beat_heard_is_boxed_across_its_system`, `the_song_ends_and_plays_again_from_its_start` |
 | A tap on the page moves there, playing or not | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_cursor_waits_for_the_sound_after_a_jump` |
 | The page turns with the music, unless the user looks elsewhere | `the_page_turns_with_the_music_unless_the_user_looks_elsewhere`, `the_page_turns_only_near_an_edge` |
+| Loop: the cursor's line of music, or the one at the top of the page, with two ends to drag | `a_loop_starts_as_a_line_and_its_ends_can_be_dragged` |
+| Speed from 25 to 200 %, in steps of 5; a tap on the number is back to 100 | `plays_slower_and_faster` |
+| Count-in and metronome | `counts_in_and_clicks_with_the_music` |
 | The output is open only while something sounds, and stops when the app is left | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
 | Coming back, also after the system ended the app, shows the same song, track and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |

@@ -51,7 +51,16 @@ pub(crate) struct Player {
     /// The engine's last jump, until the sound from there is heard.
     jump: Option<Jump>,
     sounding: Arc<AtomicBool>,
+    /// The bars played over and over, the last one too.
+    looped: Option<(usize, usize)>,
+    count_in: bool,
+    metronome: bool,
+    /// In percent.
+    speed: u32,
 }
+
+/// The speeds there are, in percent.
+const SPEEDS: std::ops::RangeInclusive<u32> = 25..=200;
 
 /// The engine was sent elsewhere. Until the sound from there reaches the
 /// speaker, the clock goes on telling what sounded before.
@@ -90,6 +99,10 @@ impl Player {
             time: None,
             jump: None,
             sounding: Arc::default(),
+            looped: None,
+            count_in: false,
+            metronome: false,
+            speed: 100,
         }
     }
 
@@ -113,6 +126,8 @@ impl Player {
         self.song = None;
         self.at = None;
         self.time = None;
+        self.looped = None;
+        self.speed = 100;
     }
 
     /// Play was pressed: the sound's thread is to get ready.
@@ -133,6 +148,10 @@ impl Player {
             return;
         }
         let from = self.time.or_else(|| self.time_of(self.at?)).unwrap_or(0.0);
+        // The engine hears of these only now: with no output open, nothing
+        // takes them.
+        let looped = self.loop_times();
+        let from = into_loop(from, looped);
         let Some(song) = &mut self.song else {
             return;
         };
@@ -141,7 +160,10 @@ impl Player {
             to: from,
             at: Instant::now(),
         };
-        song.control.play(from, false);
+        song.control.set_loop(looped);
+        song.control.set_speed(f64::from(self.speed) / 100.0);
+        song.control.set_metronome(self.metronome);
+        song.control.play(from, self.count_in);
         self.state = State::Playing;
         self.jump = Some(jump);
     }
@@ -163,17 +185,93 @@ impl Player {
     pub(crate) fn go_to(&mut self, at: At) {
         self.at = Some(at);
         self.time = None;
-        if self.state == State::Playing
-            && let Some(time) = self.time_of(at)
-            && let Some(song) = &mut self.song
-        {
-            self.jump = Some(Jump {
-                from: song.control.heard(),
-                to: time,
-                at: Instant::now(),
-            });
-            song.control.seek(time);
+        if let Some(time) = self.time_of(at) {
+            self.seek(time);
         }
+    }
+
+    /// Sends the engine to a time, while it plays.
+    fn seek(&mut self, to: f64) {
+        let Some(control) = self.control() else {
+            return;
+        };
+        let from = control.heard();
+        control.seek(to);
+        self.jump = Some(Jump {
+            from,
+            to,
+            at: Instant::now(),
+        });
+    }
+
+    /// The engine, while it plays.
+    fn control(&mut self) -> Option<&mut Control> {
+        let playing = self.state == State::Playing;
+        (self.song.as_mut())
+            .filter(|_| playing)
+            .map(|s| &mut s.control)
+    }
+
+    pub(crate) fn looped(&self) -> Option<(usize, usize)> {
+        self.looped
+    }
+
+    /// Plays these bars over and over, or straight on. The sound goes into
+    /// them when it is elsewhere.
+    pub(crate) fn set_loop(&mut self, bars: Option<(usize, usize)>) {
+        self.looped = bars;
+        let times = self.loop_times();
+        let heard = self.heard();
+        if let Some(c) = self.control() {
+            c.set_loop(times);
+            let to = heard
+                .map(|t| into_loop(t, times))
+                .filter(|t| heard != Some(*t));
+            if let Some(to) = to {
+                self.seek(to);
+            }
+        }
+    }
+
+    pub(crate) fn count_in(&self) -> bool {
+        self.count_in
+    }
+
+    /// A bar of clicks before the music, from the next Play.
+    pub(crate) fn set_count_in(&mut self, on: bool) {
+        self.count_in = on;
+    }
+
+    pub(crate) fn metronome(&self) -> bool {
+        self.metronome
+    }
+
+    pub(crate) fn set_metronome(&mut self, on: bool) {
+        self.metronome = on;
+        if let Some(c) = self.control() {
+            c.set_metronome(on);
+        }
+    }
+
+    pub(crate) fn speed(&self) -> u32 {
+        self.speed
+    }
+
+    pub(crate) fn set_speed(&mut self, percent: u32) {
+        self.speed = percent.clamp(*SPEEDS.start(), *SPEEDS.end());
+        let speed = f64::from(self.speed) / 100.0;
+        if let Some(c) = self.control() {
+            c.set_speed(speed);
+        }
+    }
+
+    /// From when to when the loop plays, the first time its bars come.
+    fn loop_times(&self) -> Option<(f64, f64)> {
+        let visits = self.song.as_ref()?.timeline.visits();
+        let (first, last) = self.looped?;
+        let a = visits.iter().position(|v| v.visit.bar == first)?;
+        let b = visits[a..].iter().find(|v| v.visit.bar == last)?;
+        Some((visits[a].start, b.end))
     }
 
     /// A frame is drawn while it plays: moves the cursor to what is heard.
@@ -225,6 +323,14 @@ impl Player {
             bar: timeline.visits()[visit].visit.bar,
             offset,
         })
+    }
+}
+
+/// The time, or the loop's start when it is outside the loop.
+fn into_loop(time: f64, looped: Option<(f64, f64)>) -> f64 {
+    match looped {
+        Some((a, b)) if !(a..b).contains(&time) => a,
+        _ => time,
     }
 }
 

@@ -28,7 +28,8 @@ APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
 # The buttons of the bar, in order, and its colour and height (app/ui).
-BUTTONS = ["hide", "files", "tracks", "pages", "dark", "play"]
+BUTTONS = ["hide", "files", "tracks", "pages", "dark", "practice", "play"]
+PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster"]
 BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
 LINE = 52
@@ -110,16 +111,18 @@ def tap(x, y, wait=2):
 
 
 def push(button):
-    """Press a button of the bar of an upright phone."""
+    """Press a button of the bar of an upright phone, or of the one above it."""
+    buttons = PRACTICE if button in PRACTICE else BUTTONS
     screen = shot("now")
     at = bar(screen)
     if at is None:
         expect(f"the bar is there, to press {button}", False)
         return
     half = LINE / 2 * density()
-    step = (screen.width - 2 * half) / (len(BUTTONS) - 1)
+    step = (screen.width - 2 * half) / (len(buttons) - 1)
     # A sheet over the bar has its colour: the buttons are the last line.
-    tap(half + BUTTONS.index(button) * step, at[1] - half)
+    line = 3 if buttons is PRACTICE else 1
+    tap(half + buttons.index(button) * step, at[1] - line * half)
 
 
 def density():
@@ -238,6 +241,7 @@ def buttons():
 
 
 CURSOR = (0x42, 0x85, 0xF4)
+LOOP = (0xF2, 0x99, 0x00)
 
 
 def cursor(image):
@@ -246,6 +250,39 @@ def cursor(image):
     worst = ImageChops.lighter(ImageChops.lighter(off[0], off[1]), off[2])
     box = worst.point(lambda v: 255 if v < 8 else 0).getbbox()
     return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) if box else None
+
+
+def middle_of(image, colour):
+    """The middle of the lowest thing of a colour, or None."""
+    off = ImageChops.difference(image, Image.new("RGB", image.size, colour)).split()
+    worst = ImageChops.lighter(ImageChops.lighter(off[0], off[1]), off[2]).point(lambda v: 255 if v < 8 else 0)
+    box = worst.getbbox()
+    if not box:
+        return None
+    line = worst.crop((0, box[3] - 8, image.width, box[3])).getbbox()
+    return line and ((line[0] + line[2]) / 2, box[3] - 4)
+
+
+def practice():
+    """The practice buttons, while it plays."""
+    push("practice")
+    for button in ("loop", "count-in", "metronome", "slower", "slower"):
+        push(button)
+    looped = shot("6-practice")
+    end = middle_of(looped, LOOP)
+    expect("shows the loop's ends", end)
+    if end:
+        # The last end, a line of music further down.
+        down = 110 * density()
+        shell(f"input swipe {end[0]:.0f} {end[1] - 10:.0f} {end[0]:.0f} {end[1] + down:.0f} 800")
+        time.sleep(1)
+        longer = middle_of(shot("6-longer-loop"), LOOP)
+        expect("an end of the loop can be dragged", longer and longer[1] > end[1] + 40)
+    push("loop")
+    expect("puts the loop away", middle_of(shot("now"), LOOP) is None)
+    for button in ("count-in", "metronome", "speed"):
+        push(button)
+    push("practice")
 
 
 def playing():
@@ -274,6 +311,7 @@ def playing():
     time.sleep(2)
     shot("6-playing-there")
     expect("plays on from there", cursor(shot("now")) not in (None, moved))
+    practice()
     shell("input keyevent HOME")
     time.sleep(2)
     start()

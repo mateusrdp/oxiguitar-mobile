@@ -6,11 +6,13 @@
 
 use oxiguitar_edit::onsets;
 
-use super::{AppWindow, Shared, State, on_window};
+use slint::{ModelRc, VecModel};
+
+use super::{AppWindow, Shared, State, note_place, on_window};
 use crate::cursor;
-use crate::player::At;
+use crate::player::{At, Player};
 use crate::sound::{FromSound, Sound};
-use crate::ui::Cursor;
+use crate::ui::{Cursor, Stretch};
 
 /// Plays, or stops where it is.
 pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
@@ -116,6 +118,96 @@ fn place_of(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<At> {
         bar: spot.bar,
         offset: starts.get(beat).map_or(0.0, |o| o.to_f64()),
     })
+}
+
+/// Changes how it plays.
+pub(super) fn set(state: &Shared, ui: &AppWindow, change: impl FnOnce(&mut Player)) {
+    let mut s = state.borrow_mut();
+    change(&mut s.player);
+    show_controls(&s, ui);
+}
+
+/// Plays the line of music the cursor is on over and over, or straight on.
+/// Without a cursor in sight it is the line at the top of the page. The
+/// loop's ends are then dragged where they should be.
+pub(super) fn switch_loop(state: &Shared, ui: &AppWindow) {
+    note_place(state, ui);
+    let mut s = state.borrow_mut();
+    let line = match s.player.looped() {
+        Some(_) => None,
+        None => {
+            let cursor = ui.get_cursor();
+            let top = -ui.get_view_y() / ui.get_live();
+            let seen = top..top + ui.get_view_height() / ui.get_live();
+            let bar = (s.player.at())
+                .filter(|_| cursor.shown && seen.contains(&(cursor.top + cursor.height)))
+                .map_or(s.place.bar, |at| at.bar);
+            line_of(&s, bar)
+        }
+    };
+    s.player.set_loop(line);
+    show_controls(&s, ui);
+}
+
+/// The first and the last bar of the line of music that holds a bar.
+fn line_of(s: &State, bar: usize) -> Option<(usize, usize)> {
+    s.hits.systems.iter().find_map(|system| {
+        let bars = &system.staves.first()?.bars;
+        let (first, last) = (bars.first()?.bar, bars.last()?.bar);
+        (first..=last).contains(&bar).then_some((first, last))
+    })
+}
+
+/// An end of the loop was dragged to a point of the page's pixels.
+pub(super) fn move_loop(state: &Shared, ui: &AppWindow, first: bool, x: f32, y: f32) {
+    let mut s = state.borrow_mut();
+    // The end hangs from the staff's bottom corner: just inside is its bar.
+    let inside = if first { 1.0 } else { -1.0 };
+    let (Some(at), Some((from, to))) = (place_of(&s, ui, x + inside, y - 1.0), s.player.looped())
+    else {
+        return;
+    };
+    let bars = if first {
+        (at.bar.min(to), to)
+    } else {
+        (from, at.bar.max(from))
+    };
+    if bars != (from, to) {
+        s.player.set_loop(Some(bars));
+        show_controls(&s, ui);
+    }
+}
+
+/// Shows how it plays.
+pub(super) fn show_controls(s: &State, ui: &AppWindow) {
+    ui.set_count_in(s.player.count_in());
+    ui.set_metronome(s.player.metronome());
+    ui.set_speed(i32::try_from(s.player.speed()).unwrap_or(100));
+    let stretches = s.player.looped().map_or(Vec::new(), |l| stretches(s, l));
+    ui.set_loop(ModelRc::new(VecModel::from(stretches)));
+}
+
+/// Where the bars `first` to `last` are, a stretch for each line of music.
+fn stretches(s: &State, (first, last): (usize, usize)) -> Vec<Stretch> {
+    let px = s.px(s.size.0);
+    (s.hits.systems.iter())
+        .filter_map(|system| {
+            let sheet = s.sheets.rects.get(system.sheet)?;
+            let mut bars = (system.staves.first()?.bars.iter())
+                .filter(|b| (first..=last).contains(&b.bar))
+                .peekable();
+            let left = bars.peek()?.start;
+            let right = bars.last()?.end;
+            let top = system.staves.first()?.top - 6.0;
+            let bottom = system.staves.last()?.bottom + 6.0;
+            Some(Stretch {
+                x: (sheet.x + left) * px,
+                y: (sheet.y + top) * px,
+                width: (right - left) * px,
+                height: (bottom - top) * px,
+            })
+        })
+        .collect()
 }
 
 /// A frame is about to be drawn while it plays.
