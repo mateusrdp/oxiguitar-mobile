@@ -218,13 +218,16 @@ jobs:
   # this build, while there is none) updated to what the next one would be.
   # Both signed with a key made here, as a pull request has no other.
   update:
-    name: Update (${{ matrix.image }})
+    name: Update on Android ${{ matrix.version }}
     needs: apk
     runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        image: ["android-30;google_apis", "android-34;google_apis", "android-36;google_apis", "android-36;google_apis_ps16k"]
+        include:
+          # The oldest that translates ARM, and the newest, with 16 KB pages.
+          - { version: 11, image: "android-30;google_apis" }
+          - { version: 16, image: "android-36;google_apis_ps16k" }
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -254,7 +257,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: update-${{ strategy.job-index }}
+          name: update-${{ matrix.version }}
           path: out
           retention-days: 14
 

@@ -875,7 +875,9 @@ def updating():
     left = shot("11-before-update")
     # The app is in front: the update ends it.
     install(apk)
-    expect(f"Android's number rises ({older} to {number()})", number() > older)
+    # The same when the first release, which has none before it, is tried over
+    # itself: check_apk.py is what wants a higher one.
+    expect(f"Android's number doesn't fall ({older} to {number()})", number() >= older)
     shell(f"rm {DOWNLOADS}/long-song.gp")
     adb("logcat", "-c")
     start()
