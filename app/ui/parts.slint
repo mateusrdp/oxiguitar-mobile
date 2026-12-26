@@ -225,6 +225,40 @@ export component StripButton inherits IconButton {
     y: root.wide ? root.at : 0px;
 }
 
+// A button with a word in it, for what no icon tells.
+export component Choice inherits Rectangle {
+    in property <string> text;
+    in property <string> label;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: root.label;
+    accessible-action-default => { touch.clicked(); }
+
+    height: Look.touch;
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
+
+    HorizontalLayout {
+        alignment: center;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            Icon {
+                commands: Icons.save;
+                stroke: Look.on;
+            }
+        }
+        Text {
+            text: root.text;
+            font-size: Look.letters;
+            vertical-alignment: center;
+            color: Look.on;
+        }
+    }
+
+    touch := TouchArea { }
+}
+
 // A number to write: a fret, or an element of the drum kit.
 export component Key inherits Rectangle {
     in property <int> number;
@@ -265,6 +299,8 @@ export component Line inherits Rectangle {
     in property <string> text;
     in property <bool> chosen;
     in property <bool> markable;
+    // It has changes that are in no file.
+    in property <bool> worked;
     callback clicked <=> touch.clicked;
     callback marked();
 
@@ -280,7 +316,7 @@ export component Line inherits Rectangle {
 
     Text {
         x: 20px;
-        width: parent.width - 72px;
+        width: parent.width - 72px - (root.worked ? 32px : 0px);
         height: 100%;
         vertical-alignment: center;
         overflow: elide;
@@ -299,6 +335,13 @@ export component Line inherits Rectangle {
         clicked => { root.marked(); }
     }
 
+    if root.worked: Icon {
+        x: parent.width - 72px;
+        y: (parent.height - self.height) / 2;
+        commands: Icons.pencil;
+        stroke: Look.faint;
+    }
+
     if root.chosen && !root.markable: Icon {
         x: parent.width - 40px;
         y: (parent.height - self.height) / 2;
@@ -313,6 +356,7 @@ export component Lines inherits Roll {
     in property <[string]> names;
     in property <int> chosen: -1;
     in property <[bool]> marks;
+    in property <[bool]> worked;
     callback picked(int);
     callback marked(int);
 
@@ -324,6 +368,7 @@ export component Lines inherits Roll {
         y: i * Look.touch;
         width: root.width;
         text: name;
+        worked: i < root.worked.length && root.worked[i];
         markable: root.marks.length > 0;
         chosen: self.markable ? root.marks[i] : i == root.chosen;
         clicked => { root.picked(i); }

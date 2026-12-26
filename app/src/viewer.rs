@@ -5,6 +5,7 @@
 
 mod editing;
 mod playing;
+mod saving;
 mod still;
 
 use std::cell::RefCell;
@@ -20,7 +21,7 @@ use oxiguitar_layout::Hits;
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::canvas::{Sheets, TILE};
-use crate::document::{Document, Instruments, Reader};
+use crate::document::{Document, Instruments, Offer, Reader};
 use crate::editor::Editor;
 use crate::kept::{self, Ink, View};
 use crate::page::{self, Ask, Colours, Shape, Tell};
@@ -30,7 +31,9 @@ use crate::recent::{File, Recent};
 use crate::sound::{Output, Prepare, Sound};
 use crate::sounds;
 use crate::ui::{AppWindow, Ink as LookInk, Look, Panel, Paper, Tile};
+use crate::work::{self, Keeper};
 
+pub use saving::{SAVING, saved};
 use still::{Canvas, Still};
 
 /// Logical pixels per point of the vertical layout at 100 %, on a screen whose
@@ -45,6 +48,9 @@ const ZOOM: std::ops::RangeInclusive<f32> = 0.4..=4.0;
 
 /// [`System::read`].
 pub type ReadAgain = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
+
+/// [`System::save`].
+pub type SaveAs = Box<dyn Fn(&str, Option<&str>)>;
 
 /// Where the program is, and what only its system can do.
 pub struct System {
@@ -62,6 +68,11 @@ pub struct System {
     pub read: ReadAgain,
     /// The app won't read the file at an address again.
     pub forget: Box<dyn Fn(&str)>,
+    /// Asks the user where to save a song under this name, near the file at an
+    /// address if there is one, and puts there what is in the file [`SAVING`]
+    /// of `data`. It says so through [`saved`], also after the app was ended
+    /// and started again meanwhile.
+    pub save: SaveAs,
     /// Opens the system's sound output.
     pub output: Output,
     /// The app is about to sound (`true`), or has stopped. Whether it may: not
@@ -105,6 +116,9 @@ pub fn back() {
 
 /// Makes a song of a file's name and contents.
 pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
+
+/// Makes files of a song.
+pub(crate) type Write = Arc<dyn Fn(&Document) -> Result<Vec<Offer>, String> + Send + Sync>;
 
 /// The sound has to stop: another app needs to be heard, or the headphones it
 /// played to are gone. Any thread may say so.
@@ -153,6 +167,7 @@ pub fn leaving() {
     if let Some((state, ui)) = here() {
         playing::close(&state, &ui);
         leave_song(&state, &ui);
+        state.borrow().keeper.finish();
     }
 }
 
@@ -163,6 +178,8 @@ struct State {
     /// Counts the changes of the sounds.
     sounds_changed: u64,
     parse: Parse,
+    write: Write,
+    save: SaveAs,
     read: ReadAgain,
     forget: Box<dyn Fn(&str)>,
     recent: Recent,
@@ -188,6 +205,17 @@ struct State {
     view: View,
     document: Option<Document>,
     editor: Editor,
+    /// Keeps what isn't saved.
+    keeper: Keeper,
+    /// Where that of the open song goes, if it is remembered.
+    work: Option<PathBuf>,
+    /// Whether the song was opened with changes that aren't in its file.
+    reworked: bool,
+    /// What it can be saved as, and which of its changes that was made of.
+    offers: (u64, Vec<Offer>),
+    /// Tells this window from those before it, as when the app was ended and
+    /// started again.
+    run: u64,
     /// Counts the changes of songs, and how many there were when it was last
     /// worked out when the song's bars play.
     revision: u64,
@@ -230,6 +258,8 @@ struct State {
     /// The newest file being opened: an older one that takes longer to read
     /// doesn't replace it.
     opening: u64,
+    /// Whether it is still on its way.
+    reading: bool,
     /// The message that a file is being opened, to take it back.
     said: SharedString,
 }
@@ -356,6 +386,10 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
         let reader = reader.clone();
         move |name: &str, bytes: &[u8]| reader().read(name, bytes)
     });
+    let write = Arc::new({
+        let reader = reader.clone();
+        move |song: &Document| reader().offers(song)
+    });
     let prepare = Box::new(move || -> Prepare {
         let reader = reader.clone();
         let mut instruments = None;
@@ -365,7 +399,14 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
                 .prepare(score, anew)
         })
     });
-    let ui = window(system, settings, parse, prepare, Rc::new(Instant::now))?;
+    let ui = window(
+        system,
+        settings,
+        parse,
+        write,
+        prepare,
+        Rc::new(Instant::now),
+    )?;
     let ran = ui.run();
     HERE.set(None);
     ran
@@ -377,6 +418,7 @@ pub(crate) fn window(
     system: System,
     settings: SharedSettings,
     parse: Parse,
+    write: Write,
     prepare: Box<dyn Fn() -> Prepare>,
     now: Now,
 ) -> Result<AppWindow, slint::PlatformError> {
@@ -387,6 +429,8 @@ pub(crate) fn window(
         adding: system.cache.join("adding"),
         sounds_changed: 0,
         parse,
+        write,
+        save: system.save,
         read: system.read,
         forget: system.forget,
         prepare,
@@ -404,6 +448,11 @@ pub(crate) fn window(
         settings,
         document: None,
         editor: Editor::default(),
+        keeper: Keeper::start(|kept| on_window(move |_, ui| saving::kept(ui, kept))),
+        work: None,
+        reworked: false,
+        offers: (0, Vec::new()),
+        run: (std::time::UNIX_EPOCH.elapsed()).map_or(0, |t| t.as_nanos() as u64),
         revision: 0,
         timed: 0,
         tracks: vec![0],
@@ -425,6 +474,7 @@ pub(crate) fn window(
         missing: Vec::new(),
         still: Still::default(),
         opening: 0,
+        reading: false,
         said: SharedString::new(),
     }));
     ui.set_tiles(state.borrow().shown.clone().into());
@@ -598,6 +648,18 @@ pub(crate) fn window(
             }
         }
     });
+    ui.on_save(with(&state, &ui, |s, _| saving::ask(&s.borrow())));
+    ui.on_save_as({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |i| {
+            if let (Ok(i), Some(ui)) = (usize::try_from(i), ui.upgrade()) {
+                saving::choose(&state, &ui, i);
+            }
+        }
+    });
+    ui.on_revert(with(&state, &ui, |s, _| saving::revert(&s.borrow())));
+    // Before the song it is of is opened.
+    saving::take_saved(&state, &ui);
     list_recent(&state.borrow(), &ui);
     playing::forgive(&state.borrow(), &ui);
     playing::show_sounds(&state.borrow(), &ui);
@@ -635,7 +697,8 @@ fn take_given(state: &Shared, ui: &AppWindow) {
         Some(Ok(file)) => {
             let mut s = state.borrow_mut();
             say_opening(&mut s, ui, &file.name);
-            read(&mut s, move || Some(file));
+            let work = s.recent.work_of(&file);
+            read(&mut s, move || Some((file, work)));
         }
         Some(Err(why)) => ui.set_message(why.into()),
         None => {}
@@ -656,15 +719,22 @@ fn reopen(state: &Shared, ui: &AppWindow, song: usize) {
     };
     say_opening(&mut s, ui, &song.title);
     let (again, copy) = (s.read.clone(), s.recent.file(&song));
+    if s.recent.has_work(&song) {
+        // The changes are to the file as it was then.
+        let work = s.recent.work(&song);
+        read(&mut s, move || Some((copy?, Some(work))));
+        return;
+    }
     read(&mut s, move || {
-        match song.address.as_deref().and_then(|a| again(a)) {
+        let file = match song.address.as_deref().and_then(|a| again(a)) {
             Some(contents) => Some(File {
                 name: song.name,
                 contents,
                 address: song.address,
             }),
             None => copy,
-        }
+        };
+        Some((file?, None))
     });
 }
 
@@ -681,21 +751,26 @@ fn come_back(state: &Shared) {
         kept::set(&s.settings, COMING_BACK, &false);
         return;
     }
-    let Some(file) = s
+    let Some((file, work)) = s
         .recent
         .songs()
         .first()
-        .and_then(|song| s.recent.file(song))
+        .and_then(|song| Some((s.recent.file(song)?, s.recent.work(song))))
     else {
         return;
     };
     kept::set(&s.settings, COMING_BACK, &true);
-    read(&mut s, move || Some(file));
+    read(&mut s, move || Some((file, Some(work))));
 }
 
 /// Gets a file and reads it, on a thread of its own: another app may take its
 /// time to give it, and a long song takes a while.
-fn read(s: &mut State, file: impl FnOnce() -> Option<File> + Send + 'static) {
+///
+/// With the file comes where changes to it may be kept.
+fn read(s: &mut State, file: impl FnOnce() -> Option<(File, Option<PathBuf>)> + Send + 'static) {
+    // It may be the song that is open.
+    s.keeper.finish();
+    s.reading = true;
     s.opening += 1;
     let (opening, parse) = (s.opening, s.parse.clone());
     std::thread::Builder::new()
@@ -703,7 +778,11 @@ fn read(s: &mut State, file: impl FnOnce() -> Option<File> + Send + 'static) {
         .spawn(move || {
             let read = file()
                 .ok_or_else(|| "The file isn't there any more.".to_owned())
-                .and_then(|file| Ok((parse(&file.name, &file.contents)?, file)));
+                .and_then(|(file, work)| {
+                    let song = parse(&file.name, &file.contents)?;
+                    let work = work.map_or(Ok(None), |path| take_up(&path));
+                    Ok((song, file, work))
+                });
             on_window(move |s, ui| {
                 if s.borrow().opening == opening {
                     show(s, ui, read);
@@ -713,26 +792,54 @@ fn read(s: &mut State, file: impl FnOnce() -> Option<File> + Send + 'static) {
         .expect("the system makes threads");
 }
 
+/// The changes that are kept in a file, if any. Those that can't be read are put
+/// aside, and why is a sentence for the user.
+fn take_up(path: &std::path::Path) -> Result<Option<oxiguitar_model::Score>, String> {
+    work::read(path).map_err(|why| {
+        let _ = std::fs::rename(path, path.with_extension("unread"));
+        format!("The changes to this song can't be read: {why}.")
+    })
+}
+
+/// A file that was read, and the changes that were kept of it.
+type Opened = (
+    Document,
+    File,
+    Result<Option<oxiguitar_model::Score>, String>,
+);
+
 /// Shows the file that was read, or why it wasn't. What was open stays open
 /// then.
-fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) {
-    let (document, file) = match read {
+fn show(state: &Shared, ui: &AppWindow, read: Result<Opened, String>) {
+    state.borrow_mut().reading = false;
+    let (document, file, work) = match read {
         Ok(read) => read,
         Err(why) => {
             eprintln!("not opened: {why}");
             ui.set_message(why.into());
             came_back(&state.borrow());
+            saving::take_saved(state, ui);
             return;
         }
     };
     playing::stop(state, ui);
     leave_song(state, ui);
+    let reworked = matches!(work, Ok(Some(_)));
+    let document = match work {
+        Ok(Some(score)) => document.with_score(score),
+        Ok(None) => document,
+        Err(why) => {
+            ui.set_message(why.into());
+            document
+        }
+    };
     let tracks: Vec<SharedString> = (document.track_names()).map(SharedString::from).collect();
     eprintln!(
-        "opened {}: {} tracks, {} bars",
+        "opened {}: {} tracks, {} bars{}",
         document.name,
         tracks.len(),
-        document.score.bar_count()
+        document.score.bar_count(),
+        if reworked { ", with changes" } else { "" }
     );
     // Another message is still to be read.
     if ui.get_message() == state.borrow().said {
@@ -746,10 +853,13 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
                 unused.iter().for_each(|address| (s.forget)(address));
                 let song = &s.recent.songs()[0];
                 let there = song.tracks.iter().copied().filter(|t| *t < tracks.len());
-                (there.collect(), song.place)
+                let there = (there.collect(), song.place);
+                s.work = Some(s.recent.work(&s.recent.songs()[0]));
+                there
             }
             Err(e) => {
                 eprintln!("not remembered: {e}");
+                s.work = None;
                 (Vec::new(), Place::TOP)
             }
         };
@@ -760,6 +870,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         s.player.new_song(document.times.clone());
         s.document = Some(document);
         s.editor = s.editor.for_another();
+        s.reworked = reworked;
         s.timed = s.revision;
         editing::show(&s, ui);
         keep_awake(&mut s);
@@ -770,6 +881,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         ui.set_has_document(true);
     }
     lay_out(state, ui);
+    saving::take_saved(state, ui);
 }
 
 /// The song being opened by itself came, or can't.
@@ -837,6 +949,19 @@ fn leave_song(state: &Shared, ui: &AppWindow) {
 fn list_recent(s: &State, ui: &AppWindow) {
     let titles: Vec<SharedString> = s.recent.titles().map(SharedString::from).collect();
     ui.set_recent(ModelRc::new(VecModel::from(titles)));
+    let is_open = |i| i == 0 && s.document.is_some();
+    let worked: Vec<bool> = (s.recent.songs().iter().enumerate())
+        // The open song's may still be on its way to the disk.
+        .map(|(i, song)| {
+            if is_open(i) {
+                saving::is_worked(s)
+            } else {
+                s.recent.has_work(song)
+            }
+        })
+        .collect();
+    ui.set_worked(is_open(0) && saving::is_worked(s));
+    ui.set_recent_worked(ModelRc::new(VecModel::from(worked)));
 }
 
 /// Changes how the page looks, at the same place in the song, and remembers

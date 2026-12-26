@@ -20,7 +20,7 @@ use oxiguitar_play::realtime::{PitchPoint, RtEvent, RtEventKind};
 use oxiguitar_play::{Route, Schedule, Slot, Source, Sources, Timeline};
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
-use crate::document::Document;
+use crate::document::{Document, Offer};
 use crate::kept;
 use crate::recent::File;
 use crate::sound::{CAPACITY, Fill, Lost, Output, Prepare, Prepared, RATE};
@@ -50,9 +50,17 @@ pub(crate) fn on_window_thread(test: impl FnOnce() + Send + 'static) {
     });
     thread.lock().unwrap().send(job).unwrap();
     if let Err(why) = ended.recv().unwrap() {
+        // The harness shows what a test's own thread writes, and the panic was
+        // on the window's.
+        let text = (why.downcast_ref::<String>().map(String::as_str))
+            .or_else(|| why.downcast_ref::<&str>().copied());
+        eprintln!("on the window's thread: {}", text.unwrap_or("a panic"));
         resume_unwind(why);
     }
 }
+
+/// A name for a song's file, and the address of the one to begin at.
+pub(crate) type Asked = (String, Option<String>);
 
 /// The app, as large as a phone, over the folder `data`.
 pub(crate) struct App {
@@ -70,6 +78,8 @@ pub(crate) struct App {
     pub(crate) light: Rc<Cell<bool>>,
     /// How far the app's clock is ahead of the computer's.
     ahead: Rc<Cell<Duration>>,
+    /// What the song was last asked to be saved as, and near which file.
+    pub(crate) asked_save: Rc<Cell<Option<Asked>>>,
     /// The folder a sound set was last asked for.
     pub(crate) asked_sounds: Rc<Cell<Option<PathBuf>>>,
     touches: Touches,
@@ -89,6 +99,7 @@ impl App {
         let awake = Rc::new(Cell::new(false));
         let light = Rc::new(Cell::new(false));
         let asked_sounds = Rc::new(Cell::new(None));
+        let asked_save = Rc::new(Cell::new(None));
         let system = System {
             data: data.to_owned(),
             cache: data.join("cache"),
@@ -99,6 +110,10 @@ impl App {
             }),
             read: Arc::new(|address| (address == "there").then(|| b"changed since".to_vec())),
             forget: Box::new(|_| {}),
+            save: Box::new({
+                let asked = asked_save.clone();
+                move |name, near| asked.set(Some((name.to_owned(), near.map(str::to_owned))))
+            }),
             output: speaker.output(),
             awake: Box::new({
                 let awake = awake.clone();
@@ -129,7 +144,16 @@ impl App {
             move || Instant::now() + ahead.get()
         });
         let parse = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
-        let ui = window(system, kept::load(data), parse, Box::new(prepare), now).unwrap();
+        let write = Arc::new(|song: &Document| Ok(offers(song)));
+        let ui = window(
+            system,
+            kept::load(data),
+            parse,
+            write,
+            Box::new(prepare),
+            now,
+        )
+        .unwrap();
         ui.window().set_size(PhysicalSize::new(width, height));
         ui.show().unwrap();
         App {
@@ -141,6 +165,7 @@ impl App {
             awake,
             light,
             ahead,
+            asked_save,
             asked_sounds,
             touches: Touches::default(),
         }
@@ -196,12 +221,18 @@ impl App {
     pub(crate) fn until(&self, what: &str, holds: impl Fn(&AppWindow) -> bool + 'static) {
         let late = Instant::now() + Duration::from_secs(60);
         let (timer, ui) = (Timer::default(), self.ui.as_weak());
-        let held = Rc::new(Cell::new(false));
+        let (held, mut over) = (Rc::new(Cell::new(false)), false);
         timer.start(TimerMode::Repeated, Duration::from_millis(5), {
             let held = held.clone();
             move || {
+                // On a busy computer the loop comes round again before it ends.
+                // Told twice to end, it would end the next wait too.
+                if over {
+                    return;
+                }
                 held.set(ui.upgrade().is_some_and(|ui| holds(&ui)));
-                if held.get() || Instant::now() > late {
+                over = held.get() || Instant::now() > late;
+                if over {
                     slint::quit_event_loop().unwrap();
                 }
             }
@@ -216,6 +247,25 @@ impl Drop for App {
     /// next test's.
     fn drop(&mut self) {
         let _ = self.ui.hide();
+    }
+}
+
+/// What a song can be saved as: a "gp" holds everything, and any other format
+/// loses something, "gp3" even all of it. Its contents are its title.
+fn offers(song: &Document) -> Vec<Offer> {
+    let title = song.score.info.title.clone();
+    let offer = |format: &str, lost: &[&str]| Offer {
+        name: Path::new(&song.name)
+            .with_extension(format)
+            .to_string_lossy()
+            .into_owned(),
+        contents: title.clone().into_bytes(),
+        format: format.into(),
+        lost: lost.iter().map(|&l| l.into()).collect(),
+    };
+    match song.format.as_str() {
+        "gp" | "gp3" => vec![offer("gp", &[])],
+        other => vec![offer(other, &["colours (bar 1)"]), offer("gp", &[])],
     }
 }
 

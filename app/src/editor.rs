@@ -6,7 +6,9 @@
 
 use std::sync::Arc;
 
-use oxiguitar_edit::{Caret, Clip, Command, Effect, History, Paste, Selection, VOICES, onsets};
+use oxiguitar_edit::{
+    Caret, Clip, Command, Effect, History, Paste, Region, Selection, VOICES, onsets,
+};
 use oxiguitar_layout::Hits;
 use oxiguitar_model::{
     Bar, Beat, BeatKind, Bend, BendPoint, MasterBar, Note, NotePlace, Pitch, Ratio, Score, Slide,
@@ -265,6 +267,24 @@ impl Editor {
             self.caret = Some(edited.caret);
         }
         edited.is_some()
+    }
+
+    /// Whether the song differs from when it was opened, or last
+    /// [`Editor::is_saved`].
+    pub(crate) fn is_modified(&self) -> bool {
+        self.history.is_modified()
+    }
+
+    /// The song as it now is was saved.
+    pub(crate) fn is_saved(&mut self) {
+        self.history.mark_saved();
+    }
+
+    /// Puts another song in its place, which can be undone.
+    pub(crate) fn replace(&mut self, score: &mut Score, by: Score) -> bool {
+        (self.history).record(score, "Back to the File", vec![Region::Whole], |s| *s = by);
+        self.settle(score);
+        true
     }
 
     pub(crate) fn can_undo(&self) -> bool {

@@ -10,7 +10,7 @@ use oxiguitar_edit::{Command, Effect};
 use oxiguitar_model::{Score, Tuplet};
 use slint::{Model, ModelRc, VecModel};
 
-use super::{AppWindow, Shared, State, lay_out, playing, still};
+use super::{AppWindow, Shared, State, lay_out, playing, saving, still};
 use crate::cursor::MARGIN;
 use crate::editor::{self, Editor};
 use crate::player::At;
@@ -98,6 +98,7 @@ pub(super) fn change(
         let changed = change(editor, Arc::make_mut(&mut document.score));
         if changed {
             s.revision += 1;
+            saving::keep(&s, ui);
         }
         show(&s, ui);
         playing::show_cursor(&s, ui);

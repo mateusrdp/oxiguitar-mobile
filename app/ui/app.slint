@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { Bar, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip, StripButton } from "parts.slint";
+import { Bar, Choice, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip, StripButton } from "parts.slint";
 
 export { Ink, Look }
 
@@ -69,7 +69,7 @@ export struct Marks {
 }
 
 // What is open over the page.
-export enum Panel { none, files, tracks, sounds }
+export enum Panel { none, files, tracks, sounds, save }
 
 // The second bar of buttons, beside the first: one at a time, as each takes a
 // line of music from the page.
@@ -113,6 +113,12 @@ export component AppWindow inherits Window {
 
     // The songs opened last, the open one first.
     in property <[string]> recent;
+    // Those with changes that are in no file, and whether the open one is.
+    in property <[bool]> recent-worked;
+    in property <bool> worked;
+    // What it can be saved as, and what each would lose, in lines.
+    in property <[string]> formats;
+    in property <[string]> losses;
     in property <[string]> tracks;
     // Which of them are on the page, and the first of those.
     in property <[bool]> shown-tracks;
@@ -165,6 +171,10 @@ export component AppWindow inherits Window {
 
     callback open();
     callback reopen(int);
+    callback save();
+    callback save-as(int);
+    // Back to the song as its file is.
+    callback revert();
     callback view-changed();
     callback resized();
     // Two fingers that moved apart, or together, this much were lifted.
@@ -438,6 +448,7 @@ export component AppWindow inherits Window {
             y: 24px;
             height: open.y - self.y - 24px;
             names: root.recent;
+            worked: root.recent-worked;
             picked(i) => { root.reopen(i); }
         }
 
@@ -540,6 +551,14 @@ export component AppWindow inherits Window {
                 enabled: root.able(tool.tool);
                 on: root.lit(tool.tool);
                 clicked => { root.use-tool(tool.tool); }
+            }
+            if root.editing && root.large: IconButton {
+                x: bar.start-x + (root.pencil-at + 7) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 7) * bar.step-y;
+                icon: Icons.save;
+                label: "Save";
+                enabled: root.worked;
+                clicked => { root.save(); }
             }
             if !root.editing && !root.screen-in: IconButton {
                 x: bar.start-x + root.screen-at * bar.step-x;
@@ -833,6 +852,7 @@ export component AppWindow inherits Window {
                 y: 0px;
                 height: parent.height - Look.touch;
                 names: root.recent;
+                worked: root.recent-worked;
                 chosen: 0;
                 picked(i) => {
                     root.panel = Panel.none;
@@ -840,14 +860,75 @@ export component AppWindow inherits Window {
                 }
             }
             // The nearest to the thumb.
-            IconButton {
+            HorizontalLayout {
                 y: parent.height - self.height;
                 width: parent.width;
-                icon: Icons.folder;
-                label: "Open a file";
-                clicked => {
-                    root.panel = Panel.none;
-                    root.open();
+                height: Look.touch;
+                alignment: space-around;
+
+                IconButton {
+                    icon: Icons.folder;
+                    label: "Open a file";
+                    clicked => {
+                        root.panel = Panel.none;
+                        root.open();
+                    }
+                }
+                if root.worked: IconButton {
+                    icon: Icons.save;
+                    label: "Save";
+                    clicked => {
+                        root.panel = Panel.none;
+                        root.save();
+                    }
+                }
+                // It can be undone, as long as the app isn't ended.
+                if root.worked && root.edits: IconButton {
+                    icon: Icons.revert;
+                    label: "Back to the file";
+                    clicked => {
+                        root.panel = Panel.none;
+                        root.revert();
+                    }
+                }
+            }
+        }
+
+        // What saving would lose, before it does. Beside it nothing is saved.
+        if root.panel == Panel.save: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: lost.preferred-height + 24px + Look.touch;
+
+            Roll {
+                y: 0px;
+                height: parent.height - Look.touch;
+                step: 1.4 * Look.letters;
+                content-height: lost.preferred-height + 16px;
+
+                lost := VerticalLayout {
+                    x: 20px;
+                    y: 8px;
+                    width: parent.width - 40px;
+                    spacing: 6px;
+                    for line in root.losses: Text {
+                        text: line;
+                        color: Look.text;
+                        font-size: Look.letters;
+                        wrap: word-wrap;
+                    }
+                }
+            }
+            HorizontalLayout {
+                y: parent.height - self.height;
+                width: parent.width;
+                height: Look.touch;
+
+                for format[i] in root.formats: Choice {
+                    text: format;
+                    label: "Save as " + format;
+                    clicked => { root.save-as(i); }
                 }
             }
         }
@@ -913,7 +994,8 @@ export component AppWindow inherits Window {
             }
         }
 
-        if root.message != "": Rectangle {
+        // It would cover the buttons of a sheet, and waits until that is closed.
+        if root.message != "" && root.panel == Panel.none: Rectangle {
             x: (view.width - self.width) / 2;
             y: view.height - self.height - 16px;
             width: min(view.width - 32px, 560px);

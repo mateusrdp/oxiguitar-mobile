@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::kept;
 use crate::place::Place;
+use crate::work;
 
 /// How many songs are remembered.
 const MOST: usize = 8;
@@ -34,7 +35,7 @@ pub struct File {
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 pub(crate) struct Song {
     /// Its copy's name.
-    copy: String,
+    pub(crate) copy: String,
     /// Its file's.
     pub(crate) name: String,
     /// What the list calls it.
@@ -92,10 +93,52 @@ impl Recent {
         })
     }
 
+    /// Where the changes of a song are kept that aren't in its file.
+    pub(crate) fn work(&self, song: &Song) -> PathBuf {
+        self.folder.join(format!("{}.work", song.copy))
+    }
+
+    pub(crate) fn has_work(&self, song: &Song) -> bool {
+        self.work(song).is_file()
+    }
+
+    /// The changes that are kept of an opened file, if there are any. One that
+    /// isn't as it was when they were made is another song.
+    pub(crate) fn work_of(&self, file: &File) -> Option<PathBuf> {
+        let song = self.songs.iter().find(|s| self.is(s, file))?;
+        (self.has_work(song) && self.is_copy(song, file)).then(|| self.work(song))
+    }
+
+    /// A song was saved as `file`, which it is from now on. Returns the
+    /// address that no song needs any more.
+    pub(crate) fn save_as(&mut self, copy: &str, file: File) -> std::io::Result<Option<String>> {
+        let Some(song) = self.songs.iter_mut().find(|s| s.copy == copy) else {
+            return Ok(None);
+        };
+        work::write(&self.folder.join(copy), &[&file.contents])?;
+        // One without a title goes by its file's name.
+        if song.title == song.name {
+            song.title.clone_from(&file.name);
+        }
+        song.name = file.name;
+        let old = std::mem::replace(&mut song.address, file.address);
+        let unused = old.filter(|old| self.songs.iter().all(|s| s.address.as_ref() != Some(old)));
+        self.save();
+        Ok(unused)
+    }
+
     /// Puts an opened file first, where it was left if it is remembered.
     /// Returns the addresses that no song needs any more.
     pub(crate) fn add(&mut self, file: &File, title: &str) -> std::io::Result<Vec<String>> {
-        let known = (self.songs.iter()).position(|s| self.is(s, file));
+        let mut known = (self.songs.iter()).position(|s| self.is(s, file));
+        if let Some(i) =
+            known.filter(|&i| self.has_work(&self.songs[i]) && !self.is_copy(&self.songs[i], file))
+        {
+            // The file was changed elsewhere too. Its old self stays in the
+            // list with the changes made here, and is no file any more.
+            self.songs[i].address = None;
+            known = None;
+        }
         let mut unused = Vec::new();
         let mut song = match known {
             Some(i) => self.songs.remove(i),
@@ -115,10 +158,15 @@ impl Recent {
             song.address.clone_from(&file.address);
         }
         std::fs::create_dir_all(&self.folder)?;
-        std::fs::write(self.folder.join(&song.copy), &file.contents)?;
+        work::write(&self.folder.join(&song.copy), &[&file.contents])?;
         self.songs.insert(0, song);
-        for old in self.songs.drain(MOST.min(self.songs.len())..) {
-            // One that stays behind is written over by a later song.
+        // One with changes that are in no file stays, however old.
+        while self.songs.len() > MOST
+            && let Some(old) = (self.songs.iter()).rposition(|s| !self.has_work(s))
+            && old > 0
+        {
+            let old = self.songs.remove(old);
+            // One that stays behind takes a little room, and no more.
             let _ = std::fs::remove_file(self.folder.join(&old.copy));
             unused.extend(old.address);
         }
@@ -143,15 +191,23 @@ impl Recent {
     /// for it.
     fn is(&self, song: &Song, file: &File) -> bool {
         (song.address.is_some() && song.address == file.address)
-            || (song.name == file.name
-                && std::fs::read(self.folder.join(&song.copy))
-                    .is_ok_and(|copy| copy == file.contents))
+            || (song.name == file.name && self.is_copy(song, file))
+    }
+
+    fn is_copy(&self, song: &Song, file: &File) -> bool {
+        std::fs::read(self.folder.join(&song.copy)).is_ok_and(|copy| copy == file.contents)
     }
 
     fn free_name(&self) -> String {
         (0..)
             .map(|n: usize| n.to_string())
-            .find(|n| self.songs.iter().all(|s| s.copy != *n))
+            // Not one with files left of a song that isn't remembered: they may
+            // be all there is of it.
+            .find(|n| {
+                self.songs.iter().all(|s| s.copy != *n)
+                    && !self.folder.join(n).exists()
+                    && !self.folder.join(format!("{n}.work")).exists()
+            })
             .unwrap_or_default()
     }
 
@@ -221,6 +277,51 @@ mod tests {
         // The same name, another song.
         recent.add(&file("a.gp", "3", None), "B").unwrap();
         assert_eq!(titles(&recent), ["B", "A2"]);
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_song_with_changes_stays_whatever_becomes_of_its_file() {
+        let data = folder("worked");
+        let mut recent = Recent::new(&data, kept::load(&data));
+        let mine = file("a.gp", "1", Some("x"));
+        recent.add(&mine, "A").unwrap();
+        assert_eq!(recent.work_of(&mine), None);
+        let work = recent.work(&recent.songs()[0]);
+        std::fs::write(&work, "changes").unwrap();
+        assert_eq!(recent.work_of(&mine), Some(work.clone()));
+
+        // Its file was changed elsewhere: that is another song now.
+        let other = file("a.gp", "2", Some("x"));
+        assert_eq!(recent.work_of(&other), None);
+        assert_eq!(recent.add(&other, "A").unwrap(), [""; 0]);
+        assert_eq!(recent.songs().len(), 2);
+        let old = &recent.songs()[1];
+        assert_eq!((recent.work(old), &old.address), (work.clone(), &None));
+        assert_eq!(recent.file(old).unwrap().contents, b"1");
+
+        // However many are opened after it.
+        for n in 0..MOST + 2 {
+            let name = n.to_string();
+            recent.add(&file(&name, &name, None), &name).unwrap();
+        }
+        assert_eq!(recent.songs().len(), MOST);
+        assert!(recent.songs().iter().any(|s| recent.work(s) == work));
+        assert!(work.is_file());
+        std::fs::remove_dir_all(data).unwrap();
+    }
+
+    #[test]
+    fn a_saved_song_is_its_new_file() {
+        let data = folder("saved-as");
+        let mut recent = Recent::new(&data, kept::load(&data));
+        recent.add(&file("a.gp5", "1", Some("x")), "A").unwrap();
+        let copy = recent.songs()[0].copy.clone();
+        let saved = file("b.gp", "2", Some("y"));
+        let unused = recent.save_as(&copy, saved.clone()).unwrap();
+        assert_eq!(unused.as_deref(), Some("x"));
+        let recent = Recent::new(&data, kept::load(&data));
+        assert_eq!(recent.file(&recent.songs()[0]), Some(saved));
         std::fs::remove_dir_all(data).unwrap();
     }
 
