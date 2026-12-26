@@ -394,7 +394,6 @@ impl Platform for Android {
                 // without this a turned tablet may keep the page as it was
                 // for the other way up.
                 if w.size() != w.measured.get() {
-                    eprintln!("size came late");
                     w.measure()?;
                 }
             }
