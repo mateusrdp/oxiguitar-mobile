@@ -14,10 +14,11 @@ use std::time::{Duration, Instant};
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use oxiguitar_model::{Bar, Beat, Duration as Length, MasterBar, Note, NoteValue};
 use oxiguitar_model::{Score, Staff, Track, Voice};
-use slint::{ComponentHandle, PhysicalSize, Timer, TimerMode};
+use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
 use crate::document::Document;
 use crate::kept;
+use crate::recent::File;
 use crate::ui::AppWindow;
 use crate::viewer::{System, opened, window};
 
@@ -65,9 +66,11 @@ impl App {
                 let covered = covered.clone();
                 move |over| covered.set(over)
             }),
+            read: Arc::new(|address| (address == "there").then(|| b"changed since".to_vec())),
+            forget: Box::new(|_| {}),
         };
-        let read = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
-        let ui = window(system, kept::load(data), read).unwrap();
+        let parse = Arc::new(|name: &str, _: &[u8]| Ok(song(name)));
+        let ui = window(system, kept::load(data), parse).unwrap();
         ui.window().set_size(PhysicalSize::new(411, 860));
         ui.show().unwrap();
         App { ui, covered }
@@ -75,8 +78,11 @@ impl App {
 
     /// Opens [`song`] under a name, and waits for it.
     pub(crate) fn open(&self, name: &str) {
-        opened(Ok((name.to_owned(), Vec::new())));
-        self.until("a song is open", AppWindow::get_has_document);
+        opened(Ok(file(name)));
+        let name = name.to_owned();
+        self.until("the song is open", move |ui| {
+            ui.get_has_document() && ui.get_recent().row_data(0).is_some_and(|t| t == name)
+        });
     }
 
     /// Presses the button, or the line of a list, with this name.
@@ -104,6 +110,15 @@ impl App {
         });
         slint::run_event_loop_until_quit().unwrap();
         assert!(held.get(), "never: {what}");
+    }
+}
+
+/// A file whose contents are its own name.
+pub(crate) fn file(name: &str) -> File {
+    File {
+        name: name.to_owned(),
+        contents: name.into(),
+        address: None,
     }
 }
 

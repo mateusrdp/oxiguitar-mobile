@@ -104,3 +104,27 @@ export component Lines inherits Flickable {
         clicked => { root.picked(i); }
     }
 }
+
+// What opens over the page, beside the bar: as tall as what is in it, and
+// never over the whole page.
+export component Sheet inherits Rectangle {
+    in property <bool> wide;
+    in property <length> room-width;
+    in property <length> room-height;
+    in property <length> wanted;
+
+    width: root.wide ? min(360px, root.room-width * 0.6) : root.room-width;
+    height: min(root.wanted + 16px, root.room-height * (root.wide ? 1 : 0.6));
+    x: root.room-width - self.width;
+    y: root.room-height - self.height;
+    background: Look.bar;
+    border-top-left-radius: 16px;
+    border-top-right-radius: root.wide ? 0px : 16px;
+    clip: true;
+
+    Rectangle {
+        y: 8px;
+        height: parent.height - 16px;
+        @children
+    }
+}

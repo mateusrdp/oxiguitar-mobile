@@ -261,6 +261,8 @@ impl AndroidWindow {
                     .dispatch_event_with_result(WindowEvent::WindowActiveChanged(false))?;
             }
             MainEvent::InputAvailable => self.touches()?,
+            // From here Android may end the process without another word.
+            MainEvent::Stop => oxiguitar_mobile::leaving(),
             _ => {}
         }
         Ok(())

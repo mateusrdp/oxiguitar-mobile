@@ -36,7 +36,8 @@ public class MainActivity extends NativeActivity {
         System.loadLibrary("oxiguitar");
     }
 
-    private static native void opened(String name, byte[] contents);
+    /** The address is empty when the file can't be read again. */
+    private static native void opened(String name, byte[] contents, String address);
 
     private static native void failed(String why);
 
@@ -150,34 +151,74 @@ public class MainActivity extends NativeActivity {
         // Only what another app hands over: a file: address could name one of
         // this app's own files.
         if (uri != null && ContentResolver.SCHEME_CONTENT.equals(uri.getScheme())) {
-            new Thread(() -> read(uri), "open").start();
+            new Thread(() -> give(uri), "open").start();
         }
     }
 
-    private void read(Uri uri) {
+    private void give(Uri uri) {
         String name = "the file";
         try {
             name = name(uri, name);
-            ByteArrayOutputStream all = new ByteArrayOutputStream();
-            try (InputStream in = getContentResolver().openInputStream(uri)) {
-                if (in == null) {
-                    throw new IOException("it isn't there any more");
-                }
-                byte[] block = new byte[1 << 16];
-                for (int n = in.read(block); n >= 0; n = in.read(block)) {
-                    all.write(block, 0, n);
-                    if (all.size() > BIGGEST) {
-                        failed(name + " is too big to be a score.");
-                        return;
-                    }
-                }
+            byte[] all = contents(uri);
+            if (all == null) {
+                failed(name + " is too big to be a score.");
+            } else {
+                opened(name, all, keep(uri) ? uri.toString() : "");
             }
-            opened(name, all.toByteArray());
         } catch (SecurityException e) {
             failed("The app that has " + name + " doesn't let OxiGuitar read it.");
         } catch (IOException | RuntimeException e) {
             // Any provider's own exception may come here, from another app.
             failed(name + " can't be read: " + e.getMessage());
+        }
+    }
+
+    /** What is in a file, or null when it is bigger than any score. */
+    private byte[] contents(Uri uri) throws IOException {
+        ByteArrayOutputStream all = new ByteArrayOutputStream();
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            if (in == null) {
+                throw new IOException("it isn't there any more");
+            }
+            byte[] block = new byte[1 << 16];
+            for (int n = in.read(block); n >= 0; n = in.read(block)) {
+                all.write(block, 0, n);
+                if (all.size() > BIGGEST) {
+                    return null;
+                }
+            }
+        }
+        return all.toByteArray();
+    }
+
+    /** Asks to read a file later too, which the picker's allow and few apps' do. */
+    private boolean keep(Uri uri) {
+        try {
+            getContentResolver().takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            return true;
+        } catch (SecurityException e) {
+            return false;
+        }
+    }
+
+    /** Reads a kept file again, or null when it can't. Called from a native thread. */
+    public byte[] read(String address) {
+        try {
+            return contents(Uri.parse(address));
+        } catch (IOException | RuntimeException e) {
+            // Whatever the app that has it answers, the song opens from its copy.
+            return null;
+        }
+    }
+
+    /** Gives a kept file back. Called from the native thread. */
+    public void forget(String address) {
+        try {
+            getContentResolver().releasePersistableUriPermission(
+                    Uri.parse(address), Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (SecurityException e) {
+            // Already taken back, as when the app that had it was removed.
         }
     }
 

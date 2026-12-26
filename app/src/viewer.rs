@@ -19,6 +19,7 @@ use crate::document::{Document, Reader};
 use crate::kept::{self, View};
 use crate::page::{self, Ask, Shape, Tell};
 use crate::place::{self, Place};
+use crate::recent::{File, Recent};
 use crate::ui::{AppWindow, Panel, Paper, Tile};
 
 /// Logical pixels per point of the vertical layout at 100 %: a phone is held closer than a desktop's
@@ -26,6 +27,9 @@ use crate::ui::{AppWindow, Panel, Paper, Tile};
 const PX_PER_PT: f32 = 1.0;
 /// How far a pinch can go.
 const ZOOM: std::ops::RangeInclusive<f32> = 0.4..=4.0;
+
+/// [`System::read`].
+pub type ReadAgain = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
 /// Where the program is, and what only its system can do.
 pub struct System {
@@ -38,10 +42,15 @@ pub struct System {
     /// Something is open over the page (`true`) or no longer is: until then
     /// the system's Back is for the app, which hears it through [`back`].
     pub covered: Box<dyn Fn(bool)>,
+    /// Reads a file again, by the address it came with. Nothing when it isn't
+    /// there any more. Called on a thread that may wait.
+    pub read: ReadAgain,
+    /// The app won't read the file at an address again.
+    pub forget: Box<dyn Fn(&str)>,
 }
 
-/// A file's name and contents, or a sentence saying why there are none.
-type Given = Result<(String, Vec<u8>), String>;
+/// A file, or a sentence saying why there is none.
+type Given = Result<File, String>;
 
 /// The file given to the app that the window hasn't taken yet: another app can
 /// start this one with a file before there is a window. The newest wins.
@@ -51,9 +60,9 @@ fn given() -> std::sync::MutexGuard<'static, Option<Given>> {
     GIVEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The user chose a file: its name and contents, or a sentence saying why it
-/// can't be read. Any thread may say so, at any time.
-pub fn opened(file: Result<(String, Vec<u8>), String>) {
+/// The user chose a file, or a sentence saying why it can't be read. Any
+/// thread may say so, at any time.
+pub fn opened(file: Result<File, String>) {
     *given() = Some(file);
     on_window(take_given);
 }
@@ -63,11 +72,25 @@ pub fn back() {
     on_window(|_, ui| ui.set_panel(Panel::None));
 }
 
-/// Reads a file, given its name and contents.
-pub(crate) type Read = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
+/// Makes a song of a file's name and contents.
+pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
+
+/// The user leaves the app, and the system may end it from now on without
+/// another word: remembers where the song is. Called on the window's thread.
+pub fn leaving() {
+    let here = HERE.with_borrow(Clone::clone);
+    if let Some((state, ui)) = here
+        && let Some(ui) = ui.upgrade()
+    {
+        leave_song(&state, &ui);
+    }
+}
 
 struct State {
-    read: Read,
+    parse: Parse,
+    read: ReadAgain,
+    forget: Box<dyn Fn(&str)>,
+    recent: Recent,
     settings: SharedSettings,
     view: View,
     document: Option<Document>,
@@ -161,9 +184,9 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
     let settings = kept::settings(&system.data);
     let (data, cache) = (system.data.clone(), system.cache.clone());
     // The first file also looks for the plugins.
-    let read =
+    let parse =
         Arc::new(move |name: &str, bytes: &[u8]| Reader::new(&data, &cache).read(name, bytes));
-    let ui = window(system, settings, read)?;
+    let ui = window(system, settings, parse)?;
     let ran = ui.run();
     HERE.set(None);
     ran
@@ -173,11 +196,14 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
 pub(crate) fn window(
     system: System,
     settings: SharedSettings,
-    read: Read,
+    parse: Parse,
 ) -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(State {
-        read,
+        parse,
+        read: system.read,
+        forget: system.forget,
+        recent: Recent::new(&system.data, settings.clone()),
         view: kept::get(&settings, View::KEY),
         settings,
         document: None,
@@ -235,6 +261,18 @@ pub(crate) fn window(
             }
         }
     });
+    ui.on_reopen({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |i| {
+            if let (Ok(i), Some(ui)) = (usize::try_from(i), ui.upgrade()) {
+                reopen(&state, &ui, i);
+            }
+        }
+    });
+    list_recent(&state.borrow(), &ui);
+    if given().is_none() {
+        come_back(&state, &ui);
+    }
     take_given(&state, &ui);
     Ok(ui)
 }
@@ -255,24 +293,75 @@ fn with(
 
 /// Opens the file the app was given, if there is one.
 fn take_given(state: &Shared, ui: &AppWindow) {
-    match given().take() {
-        Some(Ok((name, bytes))) => {
-            ui.set_message(slint::format!("Opening {name}…"));
-            read(&mut state.borrow_mut(), name, bytes);
+    let given = given().take();
+    match given {
+        Some(Ok(file)) => {
+            ui.set_message(slint::format!("Opening {}…", file.name));
+            read(&mut state.borrow_mut(), move || Some(file));
         }
         Some(Err(why)) => ui.set_message(why.into()),
         None => {}
     }
 }
 
-/// Reads a file on a thread of its own: a long song takes a while.
-fn read(s: &mut State, name: String, bytes: Vec<u8>) {
+/// Opens a remembered song: its file as it now is or, when that can't be
+/// read, as it was.
+fn reopen(state: &Shared, ui: &AppWindow, song: usize) {
+    let mut s = state.borrow_mut();
+    let Some(song) = s.recent.songs().get(song).cloned() else {
+        return;
+    };
+    ui.set_message(slint::format!("Opening {}…", song.title));
+    let (again, copy) = (s.read.clone(), s.recent.file(&song));
+    read(&mut s, move || {
+        match song.address.as_deref().and_then(|a| again(a)) {
+            Some(contents) => Some(File {
+                name: song.name,
+                contents,
+                address: song.address,
+            }),
+            None => copy,
+        }
+    });
+}
+
+/// Set while the last song is being opened by itself. Found set at the next
+/// start, the song never came: one that brings the app down must not do so
+/// at every start.
+const COMING_BACK: &str = "coming_back";
+
+/// Opens the song the app was left with, from its copy, which needs nobody
+/// else.
+fn come_back(state: &Shared, ui: &AppWindow) {
+    let mut s = state.borrow_mut();
+    if kept::get(&s.settings, COMING_BACK) {
+        kept::set(&s.settings, COMING_BACK, &false);
+        return;
+    }
+    let Some(file) = s
+        .recent
+        .songs()
+        .first()
+        .and_then(|song| s.recent.file(song))
+    else {
+        return;
+    };
+    kept::set(&s.settings, COMING_BACK, &true);
+    ui.set_message(slint::format!("Opening {}…", file.name));
+    read(&mut s, move || Some(file));
+}
+
+/// Gets a file and reads it, on a thread of its own: another app may take its
+/// time to give it, and a long song takes a while.
+fn read(s: &mut State, file: impl FnOnce() -> Option<File> + Send + 'static) {
     s.opening += 1;
-    let (opening, reader) = (s.opening, s.read.clone());
+    let (opening, parse) = (s.opening, s.parse.clone());
     std::thread::Builder::new()
         .name("read".into())
         .spawn(move || {
-            let read = reader(&name, &bytes);
+            let read = file()
+                .ok_or_else(|| "The file isn't there any more.".to_owned())
+                .and_then(|file| Ok((parse(&file.name, &file.contents)?, file)));
             on_window(move |s, ui| {
                 if s.borrow().opening == opening {
                     show(s, ui, read);
@@ -284,15 +373,17 @@ fn read(s: &mut State, name: String, bytes: Vec<u8>) {
 
 /// Shows the file that was read, or why it wasn't. What was open stays open
 /// then.
-fn show(state: &Shared, ui: &AppWindow, read: Result<Document, String>) {
-    let document = match read {
-        Ok(document) => document,
+fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) {
+    let (document, file) = match read {
+        Ok(read) => read,
         Err(why) => {
             eprintln!("not opened: {why}");
             ui.set_message(why.into());
+            came_back(&state.borrow());
             return;
         }
     };
+    leave_song(state, ui);
     let tracks: Vec<SharedString> = (document.track_names()).map(SharedString::from).collect();
     eprintln!(
         "opened {}: {} tracks, {} bars",
@@ -302,16 +393,48 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<Document, String>) {
     );
     ui.set_message("".into());
     ui.set_panel(Panel::None);
-    ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
-    ui.set_track(0);
-    ui.set_has_document(true);
     {
         let mut s = state.borrow_mut();
+        (s.track, s.place) = match s.recent.add(&file, document.title()) {
+            Ok(unused) => {
+                unused.iter().for_each(|address| (s.forget)(address));
+                let song = &s.recent.songs()[0];
+                (song.track.min(tracks.len().saturating_sub(1)), song.place)
+            }
+            Err(e) => {
+                eprintln!("not remembered: {e}");
+                (0, Place::TOP)
+            }
+        };
         s.document = Some(document);
-        s.track = 0;
-        s.place = Place::TOP;
+        list_recent(&s, ui);
+        ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
+        ui.set_track(i32::try_from(s.track).unwrap_or(0));
+        ui.set_has_document(true);
     }
     lay_out(state, ui);
+}
+
+/// The song being opened by itself came, or can't.
+fn came_back(s: &State) {
+    if kept::get(&s.settings, COMING_BACK) {
+        kept::set(&s.settings, COMING_BACK, &false);
+    }
+}
+
+/// Remembers the track and the place the open song is at.
+fn leave_song(state: &Shared, ui: &AppWindow) {
+    note_place(state, ui);
+    let mut s = state.borrow_mut();
+    if s.document.is_some() {
+        let (track, place) = (s.track, s.place);
+        s.recent.leave(track, place);
+    }
+}
+
+fn list_recent(s: &State, ui: &AppWindow) {
+    let titles: Vec<SharedString> = s.recent.titles().map(SharedString::from).collect();
+    ui.set_recent(ModelRc::new(VecModel::from(titles)));
 }
 
 /// Changes how the page looks, at the same place in the song, and remembers
@@ -487,6 +610,7 @@ fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
                 s.hits = hits;
             }
             draw(state, ui);
+            came_back(&state.borrow());
         }
         Tell::Tile {
             drawing,
@@ -516,7 +640,8 @@ fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
 mod tests {
     use super::*;
     use crate::kept::tests::folder;
-    use crate::testing::{App, on_window_thread};
+    use crate::testing::{App, file, on_window_thread};
+    use slint::Model;
 
     /// The first bar of the line of music at the top of the view.
     fn bar_on_top() -> usize {
@@ -609,11 +734,97 @@ mod tests {
     }
 
     #[test]
+    fn coming_back_shows_the_same_song_at_the_same_place() {
+        on_window_thread(|| {
+            let data = folder("come-back");
+            let bar = {
+                let app = App::new(&data);
+                app.open("other.gp");
+                app.open("song.gp");
+                app.press("Tracks");
+                app.press("Second");
+                app.until("the track is drawn", is_drawn);
+                app.ui.set_view_y(-1500.0);
+                let bar = bar_on_top();
+                assert!(bar > 8, "bar {bar}");
+                leaving();
+                bar
+            };
+            let app = App::new(&data);
+            app.until("the song is back", is_drawn);
+            assert_eq!((app.ui.get_track(), bar_on_top()), (1, bar));
+            // The other song is one of the recent ones, still at its top.
+            app.press("Files");
+            app.press("other.gp");
+            app.until("the other song is open", |ui| {
+                ui.get_track() == 0 && is_drawn(ui)
+            });
+            assert_eq!((bar_on_top(), app.ui.get_view_y()), (0, 0.0));
+            // And the first is where it was, without having left the app.
+            app.press("Files");
+            app.press("song.gp");
+            app.until("the song is open", |ui| ui.get_track() == 1 && is_drawn(ui));
+            assert_eq!(bar_on_top(), bar);
+        });
+    }
+
+    #[test]
+    fn a_song_that_never_came_back_is_not_tried_at_every_start() {
+        on_window_thread(|| {
+            let data = folder("never-back");
+            {
+                let app = App::new(&data);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+            }
+            // As a start that ended while the song was being opened.
+            kept::set(&kept::load(&data), COMING_BACK, &true);
+            {
+                let app = App::new(&data);
+                assert_eq!(app.ui.get_message(), "", "nothing is being opened");
+                assert_eq!(app.ui.get_recent().row_count(), 1, "but it is listed");
+            }
+            let app = App::new(&data);
+            app.until("the next start tries again", is_drawn);
+        });
+    }
+
+    #[test]
+    fn a_recent_file_is_read_again_or_opens_from_its_copy() {
+        on_window_thread(|| {
+            let data = folder("again");
+            let app = App::new(&data);
+            for (n, name) in ["there.gp", "gone.gp"].into_iter().enumerate() {
+                opened(Ok(File {
+                    address: name.strip_suffix(".gp").map(str::to_owned),
+                    ..file(name)
+                }));
+                app.until("it is listed", move |ui| {
+                    ui.get_recent().row_count() == n + 1
+                });
+            }
+            for name in ["there.gp", "gone.gp"] {
+                app.press("Files");
+                app.press(name);
+                app.until("it is first", move |ui| {
+                    ui.get_recent().row_data(0).is_some_and(|t| t == name)
+                });
+            }
+            let copy = |i: usize| {
+                let recent = Recent::new(&data, kept::load(&data));
+                recent.file(&recent.songs()[i]).unwrap().contents
+            };
+            assert_eq!(copy(1), b"changed since", "read again");
+            assert_eq!(copy(0), b"gone.gp", "from its copy");
+        });
+    }
+
+    #[test]
     fn a_file_given_before_the_window_waits_for_it() {
         on_window_thread(|| {
-            opened(Ok(("first.gp".into(), vec![1])));
-            opened(Ok(("second.gp".into(), vec![2])));
-            assert_eq!(given().take(), Some(Ok(("second.gp".into(), vec![2]))));
+            opened(Ok(file("first.gp")));
+            opened(Ok(file("second.gp")));
+            assert_eq!(given().take(), Some(Ok(file("second.gp"))));
             assert_eq!(given().take(), None);
         });
     }

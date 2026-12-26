@@ -7,9 +7,10 @@
 
 use oxiguitar_display::Rect;
 use oxiguitar_layout::{Hits, SystemHits};
+use serde::{Deserialize, Serialize};
 
 /// What is at the top of the view.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Serialize)]
 pub(crate) struct Place {
     /// The first bar of the line of music there.
     pub(crate) bar: usize,

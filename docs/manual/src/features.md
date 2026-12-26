@@ -24,3 +24,5 @@ button there too.
 | A dark page | `a_page_is_engraved_and_its_tiles_drawn`, `the_dark_page_and_the_layout_stay_for_the_next_time` |
 | The layout, the zoom and the dark page are remembered | `the_look_of_the_page_is_remembered`, `the_dark_page_and_the_layout_stay_for_the_next_time`, `a_damaged_settings_file_is_left_alone` |
 | Every button and list can be put away; Back closes a list | `everything_over_the_page_can_be_put_away` |
+| The last eight songs in a list, by title, each opening where it was left: as its file now is or, when that is gone, from the app's own copy | `recent_songs_open_from_their_copies_where_they_were_left`, `a_recent_file_is_read_again_or_opens_from_its_copy`, `a_file_is_known_by_its_address_or_by_what_is_in_it`, `only_a_few_songs_are_remembered`, `a_song_without_a_title_goes_by_its_file`, `songs_with_one_title_go_by_their_files` |
+| Coming back, also after the system ended the app, shows the same song, track and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |
