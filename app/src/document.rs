@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
+use oxiguitar_host::api::message::{Level as Weight, LogEntry};
 use oxiguitar_host::{Core, Folders, Level, NO_DISPLAY, OpenError, Plugins};
 use oxiguitar_model::Score;
 use oxiguitar_play::plugin_source::{self, Plan};
@@ -24,7 +25,28 @@ pub struct Document {
     pub score: Arc<Score>,
     /// When it plays.
     pub(crate) times: Arc<Times>,
+    /// The format of its file, by the plugin's name for it.
+    pub(crate) format: String,
+    /// What of the file isn't in the score, in words: it would be gone from a
+    /// file that is written over.
+    pub(crate) left_out: Vec<String>,
 }
+
+/// The song as a file that can be saved.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Offer {
+    /// The file's name, with its extension.
+    pub name: String,
+    /// What is in it.
+    pub contents: Vec<u8>,
+    /// Its format, by the plugin's name for it.
+    pub format: String,
+    /// What the format can't hold, in words.
+    pub lost: Vec<String>,
+}
+
+/// The format that holds the most of what the app can write.
+const FULLEST: &str = "gp";
 
 impl Document {
     pub(crate) fn new(name: &str, score: Score) -> Document {
@@ -32,6 +54,17 @@ impl Document {
             name: name.to_owned(),
             times: Arc::new(Times::new(&score)),
             score: Arc::new(score),
+            format: extension(name),
+            left_out: Vec::new(),
+        }
+    }
+
+    /// The same file with another song in it: as it was edited.
+    pub(crate) fn with_score(self, score: Score) -> Document {
+        Document {
+            times: Arc::new(Times::new(&score)),
+            score: Arc::new(score),
+            ..self
         }
     }
 
@@ -55,6 +88,23 @@ impl Document {
             }
         })
     }
+}
+
+pub(crate) fn extension(name: &str) -> String {
+    (Path::new(name).extension()).map_or(String::new(), |e| e.to_string_lossy().to_lowercase())
+}
+
+/// What a plugin says it left out, a line for each.
+fn losses(log: &[LogEntry]) -> Vec<String> {
+    let line = |e: &LogEntry| match (e.place.as_str(), e.count) {
+        ("" | "the whole score", _) => e.message.clone(),
+        (place, 0 | 1) => format!("{} ({place})", e.message),
+        (place, n) => format!("{} ({place}, {n} times)", e.message),
+    };
+    (log.iter())
+        .filter(|e| e.level != Weight::Info)
+        .map(line)
+        .collect()
 }
 
 /// Plugins' messages go to the system's log.
@@ -95,13 +145,54 @@ impl Reader {
             }
             OpenError::Read(e) => format!("{name} can't be opened: {e}"),
         })?;
+        let left_out = losses(&opened.read.log);
         let mut score = oxiguitar_model::wire::from_wire(opened.read.score)
             .map_err(|e| format!("{name} holds a score this app can't show ({e})."))?;
         // As the desktop does: pitches get a string and a fret, and only the
         // spellings that differ from OxiGuitar's own are kept.
         oxiguitar_edit::finger_pitched(&mut score);
         oxiguitar_edit::plain_spellings(&mut score);
-        Ok(Document::new(name, score))
+        Ok(Document {
+            format: opened.format.spec.id.clone(),
+            left_out,
+            ..Document::new(name, score)
+        })
+    }
+
+    /// The files a song can be saved as: its own format where a plugin writes
+    /// it and, unless that holds all of the song, the one that holds the most.
+    /// The error is a sentence for the user.
+    pub fn offers(&self, song: &Document) -> Result<Vec<Offer>, String> {
+        let score = oxiguitar_model::wire::to_wire(&song.score);
+        let writers = self.0.writers();
+        let write = |format: &str| -> Option<Result<Offer, String>> {
+            let format = writers.iter().find(|f| f.spec.id == format)?;
+            let extensions = &format.spec.extensions;
+            let name = if extensions.contains(&extension(&song.name)) {
+                song.name.clone()
+            } else {
+                let stem = Path::new(&song.name).file_stem().unwrap_or_default();
+                let extension = extensions.first().map_or(FULLEST, String::as_str);
+                format!("{}.{extension}", stem.to_string_lossy())
+            };
+            let written = (self.0.write(*format, &score)).map(|written| Offer {
+                contents: written.data,
+                format: format.spec.id.clone(),
+                lost: losses(&written.losses),
+                name: name.clone(),
+            });
+            Some(written.map_err(|e| format!("{name} can't be written: {e}")))
+        };
+        let own = write(&song.format).transpose()?;
+        let is_whole = own.as_ref().is_some_and(|o| o.lost.is_empty());
+        let mut offers: Vec<Offer> = own.into_iter().collect();
+        if !is_whole && song.format != FULLEST {
+            offers.extend(write(FULLEST).transpose()?);
+        }
+        if offers.is_empty() {
+            return Err("This app can't write files.".into());
+        }
+        Ok(offers)
     }
 }
 

@@ -97,24 +97,24 @@ fn loudness(score: &Score, track: usize) -> f32 {
     out.iter().fold(0.0, |a, b| a.max(b.abs()))
 }
 
+/// How many notes there are, in every track and voice.
+fn notes(score: &Score) -> usize {
+    (score.tracks.iter())
+        .flat_map(|t| &t.staves)
+        .flat_map(|s| &s.bars)
+        .flat_map(|b| &b.voices)
+        .flat_map(|v| &v.beats)
+        .map(|b| b.notes.len())
+        .sum()
+}
+
 fn opens(extension: &str) {
     let name = format!("oxiguitar-test-song.{extension}");
     let bytes = std::fs::read(root().join("fixtures").join(&name)).expect("the fixture reads");
     let document = reader().read(&name, &bytes).expect("it opens");
     assert!(!document.score.tracks.is_empty(), "{name} has tracks");
     document.score.check_structure().expect("a sound score");
-    let notes = |d: &oxiguitar_mobile::Document| {
-        d.score
-            .tracks
-            .iter()
-            .flat_map(|t| &t.staves)
-            .flat_map(|s| &s.bars)
-            .flat_map(|b| &b.voices)
-            .flat_map(|v| &v.beats)
-            .map(|b| b.notes.len())
-            .sum::<usize>()
-    };
-    assert!(notes(&document) > 0, "{name} has notes");
+    assert!(notes(&document.score) > 0, "{name} has notes");
 }
 
 #[test]
@@ -196,6 +196,57 @@ fn an_edited_song_keeps_its_instruments() {
     );
 }
 
+/// The formats a song can be saved in, and whether each loses something.
+fn offers(name: &str, change: impl FnOnce(&mut Score)) -> Vec<(String, bool)> {
+    let bytes = std::fs::read(root().join("fixtures").join(name)).unwrap();
+    let mut song = reader().read(name, &bytes).unwrap();
+    change(Arc::make_mut(&mut song.score));
+    let offers = reader().offers(&song).unwrap();
+    for offer in &offers {
+        let read = reader().read(&offer.name, &offer.contents).unwrap();
+        assert_eq!(
+            read.score.bar_count(),
+            song.score.bar_count(),
+            "{}",
+            offer.name
+        );
+        if offer.lost.is_empty() {
+            assert_eq!(read.score, song.score, "{} holds all of it", offer.name);
+        }
+    }
+    (offers.into_iter())
+        .map(|o| (o.name, !o.lost.is_empty()))
+        .collect()
+}
+
+/// Its own format where that holds the song, Guitar Pro 7's as well where it
+/// doesn't, and that alone where nothing writes its own.
+#[test]
+fn a_song_is_offered_in_the_formats_that_hold_it() {
+    let own = |name: &str, lost| (name.to_owned(), lost);
+    assert_eq!(
+        offers("oxiguitar-test-song.gp", |_| ()),
+        [own("oxiguitar-test-song.gp", false)]
+    );
+    assert_eq!(
+        offers("oxiguitar-test-song.gp5", |_| ()),
+        [own("oxiguitar-test-song.gp5", false)]
+    );
+    let added =
+        |score: &mut Score| score.tracks[0].staves[0].tuning = vec![oxiguitar_model::Pitch(64); 10];
+    let both = offers("oxiguitar-test-song.gp5", added);
+    assert_eq!(both[0], own("oxiguitar-test-song.gp5", true));
+    assert_eq!(both[1].0, "oxiguitar-test-song.gp");
+    for name in ["gp3", "gp4", "gpx"] {
+        let one = offers(&format!("oxiguitar-test-song.{name}"), |_| ());
+        assert_eq!(one.len(), 1, "{name}");
+        assert_eq!(one[0].0, "oxiguitar-test-song.gp");
+    }
+    let midi = offers("band.mid", |_| ());
+    assert_eq!(midi[0], own("band.mid", true));
+    assert_eq!(midi[1].0, "band.gp");
+}
+
 #[test]
 fn a_file_with_the_wrong_name_still_opens() {
     let bytes = std::fs::read(root().join("fixtures/oxiguitar-test-song.gp5")).unwrap();
@@ -212,11 +263,11 @@ fn says_why_a_file_does_not_open() {
     assert!(why.starts_with("cut.gp5 can't be opened: "), "{why}");
 }
 
-/// Every file of the corpus in one of the app's formats opens, and what plays
-/// it gets ready and sounds. Files other programs wrote (scores.tar.gz's
+/// Every file of the corpus in one of the app's formats opens, can be saved, and what
+/// plays it gets ready and sounds. Files other programs wrote (scores.tar.gz's
 /// MuseScore ones, say) are left out.
 #[test]
-fn every_corpus_file_opens_and_plays() {
+fn every_corpus_file_opens_is_saved_and_plays() {
     const READ: [&str; 9] = [
         "gp3", "gp4", "gp5", "gpx", "gp", "mid", "midi", "kar", "rmi",
     ];
@@ -229,8 +280,21 @@ fn every_corpus_file_opens_and_plays() {
             return Ok(corpus::Outcome::NotTaken);
         }
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        let mut score = (*reader().read(&name, data)?.score).clone();
-        score.check_structure()?;
+        let song = reader().read(&name, data)?;
+        song.score.check_structure()?;
+        // What is saved opens again. That a file holds what its format can is
+        // for the plugins' own tests: the same song can be written in ways
+        // that differ here, as notes of a chord in another order.
+        for offer in reader().offers(&song)? {
+            let saved = reader().read(&offer.name, &offer.contents)?.score;
+            if offer.lost.is_empty()
+                && (saved.bar_count(), notes(&saved))
+                    != (song.score.bar_count(), notes(&song.score))
+            {
+                return Err(format!("{} lost something without a word", offer.name));
+            }
+        }
+        let mut score = (*song.score).clone();
         // Nylon strings are silent in these tests (`reader`).
         for track in &mut score.tracks {
             if track.instrument.midi_program == 24 {

@@ -13,7 +13,9 @@ use android_activity::AndroidApp;
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::jint;
 use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
-use oxiguitar_mobile::{File, System, adding, back, opened, run, silence, sounds_added};
+use oxiguitar_mobile::{
+    File, SAVING, System, adding, back, opened, run, saved, silence, sounds_added,
+};
 
 /// Where Android starts the program, on a thread of its own.
 #[unsafe(no_mangle)]
@@ -34,7 +36,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
     copy_assets(&app, &data).map_err(|e| format!("the APK's files can't be copied: {e}"))?;
     let (picker, back, sounds) = (app.clone(), app.clone(), app.clone());
     let (reader, forgetter) = (app.clone(), app.clone());
-    let (waker, bars) = (app.clone(), app.clone());
+    let (waker, bars, saver) = (app.clone(), app.clone(), app.clone());
     Ok(System {
         cache: data.with_file_name("cache"),
         data,
@@ -42,6 +44,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
         covered: Box::new(move |over| over_page(&back, over)),
         read: Arc::new(move |address| read(&reader, address)),
         forget: Box::new(move |address| forget(&forgetter, address)),
+        save: Box::new(move |name, near| save(&saver, name, near)),
         output: Arc::new(crate::audio::open),
         sounding: Box::new(move |on| sounding(&app, on)),
         awake: Box::new(move |on| awake(&waker, on)),
@@ -109,6 +112,26 @@ fn pick(app: &AndroidApp) {
     });
     if let Err(e) = shown {
         opened(Err(format!("Android's file picker didn't open: {e}")));
+    }
+}
+
+/// Shows Android's picker for a new file, which begins where the song's own is.
+fn save(app: &AndroidApp, name: &str, near: Option<&str>) {
+    // Java has the file's name itself, for when it finishes this in another
+    // run of the app.
+    debug_assert_eq!(SAVING, "saving");
+    let shown = with_activity(app, |env, activity| {
+        let (name, near) = (env.new_string(name)?, env.new_string(near.unwrap_or(""))?);
+        env.call_method(
+            activity,
+            jni_str!("save"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+            &[JValue::Object(&name), JValue::Object(&near)],
+        )
+        .map(drop)
+    });
+    if let Err(e) = shown {
+        saved(Err(format!("Android's file picker didn't open: {e}")));
     }
 }
 
@@ -299,6 +322,27 @@ extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_opened<'local
         Ok(())
     })
     .resolve::<jni::errors::ThrowRuntimeExAndDefault>();
+}
+
+/// `MainActivity.saved`: the song is in a file with this name, and its address
+/// when Android lets us read it again, else an empty one; or, without a name,
+/// why it isn't, as a sentence.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_saved<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+    name: JString<'local>,
+    address: JString<'local>,
+    why: JString<'local>,
+) {
+    saved(if name.is_null() {
+        Err(why.to_string())
+    } else {
+        Ok((
+            name.to_string(),
+            Some(address.to_string()).filter(|a| !a.is_empty()),
+        ))
+    });
 }
 
 /// `MainActivity.failed`: why there is no file, as a sentence.

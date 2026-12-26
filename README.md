@@ -1,13 +1,16 @@
 # oxiguitar-mobile
 
-OxiGuitar for Android, and later for iOS: a viewer and a basic player for
-Guitar Pro and MIDI files, made for reading on stage, above all on a tablet: the page scrolls by itself,
-the screen stays on, several tracks can be seen at once, and there is a mode for
-eInk tablets. An editor comes next.
+OxiGuitar for Android, and later for iOS: a viewer and a player for
+Guitar Pro and MIDI files, made for reading on stage, above all on a tablet: the
+page scrolls by itself, the screen stays on, several tracks can be seen at once,
+and there is a mode for eInk tablets. A pencil opens an editor for small changes
+before a show, made for a thumb.
 
 ![A turned 10.1 inch tablet that scrolls by itself, with every button in one bar](docs/images/tablet.png)
 
 ![A song that plays in a loop, two tracks at once, and the mode for eInk screens](docs/images/app.png)
+
+![The editor on the same tablet: the caret on a chord, and the tools, the frets and the buttons under it](docs/images/editor.png)
 
 Part of [OxiGuitar](https://github.com/mateusrdp/oxiguitar), a free, open-source
 guitar tablature and score viewer, editor and player for Windows, macOS and

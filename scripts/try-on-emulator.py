@@ -678,6 +678,20 @@ def tablets():
                 expect("scrolls by itself there", moved(first, tablet_shot("now", *size)))
                 tap(*scroll)
                 expect("and stops", not moved(tablet_shot("now", *size), tablet_shot("now", *size)))
+                # The pencil is the fourth, and Undo the fifth. The strip of
+                # frets is the line above: Delete, 0, 1 and on.
+                pencil, undo = ((60 + n * step, corner[0][1] - 60) for n in (3, 4))
+                tap(*pencil)
+                tap(page.width / 2, page.height / 2)
+                above = (0, 0, page.width, page.height * 7 // 10)
+                before = tablet_shot("now", *size).crop(above)
+                tap(60 + 8 * 120, corner[0][1] - 180)
+                written = tablet_shot(f"{name}-edits", *size).crop(above)
+                expect("writes a note there", ImageChops.difference(before, written).getbbox())
+                tap(*undo)
+                undone = tablet_shot("now", *size).crop(above)
+                expect("and takes it back", not ImageChops.difference(before, undone).getbbox())
+                tap(*pencil)
     shell("settings put system user_rotation 0")
     shell("wm size reset")
     shell("wm density reset")
@@ -734,6 +748,76 @@ def pick(name):
         shell("input swipe 500 1600 500 600 300")
         time.sleep(2)
     return False
+
+
+def write_a_note():
+    """With the pencil, on the song that is open."""
+    push("edit")
+    page = shot("now")
+    tap(page.width / 2, page.height / 2)
+    # The third of the strip.
+    tap(3.5 * LINE * density(), bottom - 1.5 * LINE * density())
+    # Without it only what is saved is left to do.
+    push("edit")
+
+
+def save_as(which, shows):
+    """Choose one of the two formats that are offered; the picker comes."""
+    push("files")
+    files = shot("now")
+    # The last line of the sheet: a file to open, and saving.
+    last = bar(files)[1] - (1.5 * LINE + 8) * density()
+    tap(files.width * 3 / 4, last, 4)
+    offered = shot(shows)
+    expect("says what the format can't hold", bar(offered)[0] < bar(files)[0] - LINE)
+    tap(files.width * (1 + 2 * which) / 4, last, 5)
+
+
+def put_in_downloads(shows):
+    press('content-desc="Show roots"')
+    press('text="Downloads"')
+    shot(shows)
+    adb("logcat", "-c")
+    expect("Android's picker has a button to save", press(r'(?i)text="save"'))
+
+
+def saved(name, start):
+    """Whether there is such a file now, with what one begins with."""
+    copy = out / "saved"
+    copy.unlink(missing_ok=True)
+    adb("pull", f"{DOWNLOADS}/{name}", str(copy))
+    right = copy.exists() and copy.read_bytes().startswith(start)
+    copy.unlink(missing_ok=True)
+    return right
+
+
+def saving():
+    """Changes stay when Android ends the app, and are saved with its picker."""
+    expect("opens a song to change", hand_over("band.mid"))
+    time.sleep(2)
+    write_a_note()
+    # In front, and without a word.
+    shell(f"kill -9 $(pidof {APP})")
+    time.sleep(2)
+    adb("logcat", "-c")
+    start()
+    expect("a change is there after the app was ended", logged("opened band.mid: .*, with changes"))
+    time.sleep(3)
+    save_as(0, "10-save")
+    put_in_downloads("10-save-picker")
+    # There is a band.mid already.
+    expect("saves the song", logged(r"saved band \(1\).mid") and saved("band (1).mid", b"MThd"))
+    time.sleep(2)
+    shot("10-saved")
+
+    write_a_note()
+    save_as(1, "10-save-again")
+    # Android may need the memory while its picker is in front.
+    shell(f"kill -9 $(pidof {APP})")
+    put_in_downloads("10-save-ended")
+    expect("saves it although the app was ended", logged(r"saved band \(1\).gp") and saved("band (1).gp", b"PK"))
+    time.sleep(3)
+    shot("10-saved-again")
 
 
 def main():
@@ -801,6 +885,7 @@ def main():
 
     coming_back()
     expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
+    saving()
 
     (out / "now.png").unlink(missing_ok=True)
     # The last song is still being drawn, and a crash takes a moment to be

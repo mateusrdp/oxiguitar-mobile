@@ -24,12 +24,16 @@ mod sounds;
 mod testing;
 mod touch;
 mod viewer;
+mod work;
 
-pub use document::{Document, Instruments, Reader};
+pub use document::{Document, Instruments, Offer, Reader};
 pub use recent::File;
 pub use sound::{Fill, Lost, Output, Prepared, RATE};
 pub use touch::Touches;
-pub use viewer::{ReadAgain, System, adding, back, leaving, opened, run, silence, sounds_added};
+pub use viewer::{
+    ReadAgain, SAVING, SaveAs, System, adding, back, leaving, opened, run, saved, silence,
+    sounds_added,
+};
 
 #[allow(missing_docs, unreachable_pub, unsafe_code, clippy::all, clippy::todo)]
 mod ui {

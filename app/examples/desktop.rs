@@ -15,7 +15,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use oxiguitar_mobile::{File, Fill, Lost, RATE, System, opened, run};
+use oxiguitar_mobile::{File, Fill, Lost, RATE, SAVING, System, opened, run, saved};
 
 /// An output that nobody hears: the app's sound is the phone's to open, and
 /// this only has to move the cursor.
@@ -57,7 +57,18 @@ fn main() {
         }
     };
     open();
+    // Beside the app's own files, without a picker.
+    let folder = data.clone();
+    let save = move |name: &str, _: Option<&str>| {
+        let to = folder.join(name);
+        let copied = std::fs::copy(folder.join(SAVING), &to);
+        saved(match copied {
+            Ok(_) => Ok((name.to_owned(), to.to_str().map(str::to_owned))),
+            Err(e) => Err(format!("{name} can't be saved: {e}.")),
+        });
+    };
     run(System {
+        save: Box::new(save),
         cache: data.join("cache"),
         data,
         pick: Box::new(open),

@@ -28,10 +28,13 @@ import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileNotFoundException;
 import java.io.FileOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.file.Files;
+import java.util.Arrays;
 
 /**
  * The activity, with what Android only tells an activity's own methods: the
@@ -42,6 +45,7 @@ public class MainActivity extends NativeActivity {
     private static final int OPEN = 1;
     private static final int SOUND_FOLDER = 2;
     private static final int SOUND_FILE = 3;
+    private static final int SAVE = 4;
     /** Far more than any score: whatever is bigger was picked by mistake. */
     private static final int BIGGEST = 64 << 20;
 
@@ -55,6 +59,9 @@ public class MainActivity extends NativeActivity {
     private static native void opened(String name, byte[] contents, String address);
 
     private static native void failed(String why);
+
+    /** The song is in a file with this name; or, without one, why it isn't. */
+    private static native void saved(String name, String address, String why);
 
     /** How much the system's bars and the cut-outs cover, in pixels. */
     private static native void covered(int left, int top, int right, int bottom);
@@ -258,6 +265,70 @@ public class MainActivity extends NativeActivity {
         }
     }
 
+    /**
+     * Shows the picker for a new file with this name, which begins at the file
+     * {@code near}, if any. What goes into it is in the file {@code saving} of
+     * the app's own folder: Android may end the app while the picker is there,
+     * and then tells the next one what was picked. Called from the native
+     * thread.
+     */
+    public void save(String name, String near) {
+        // Another type would have Android add an extension of its own.
+        Intent intent = new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                .addCategory(Intent.CATEGORY_OPENABLE)
+                .setType("application/octet-stream")
+                .putExtra(Intent.EXTRA_TITLE, name);
+        if (!near.isEmpty()) {
+            intent.putExtra(DocumentsContract.EXTRA_INITIAL_URI, Uri.parse(near));
+        }
+        show(intent, SAVE);
+    }
+
+    private void put(Uri uri) {
+        String name = "the file";
+        try {
+            name = name(uri, name);
+            byte[] song = Files.readAllBytes(new File(getFilesDir(), "saving").toPath());
+            try (OutputStream out = truncated(uri)) {
+                out.write(song);
+            }
+            check(uri, song);
+            saved(name, keep(uri) ? uri.toString() : "", "");
+        } catch (IOException | RuntimeException e) {
+            // A full disk, or whatever the app that has the place answers.
+            saved(null, "", name + " can't be saved: " + e.getMessage());
+        }
+    }
+
+    /** Opens a file to write it anew: what was in it goes, however long it was. */
+    private OutputStream truncated(Uri uri) throws IOException {
+        OutputStream out;
+        try {
+            out = getContentResolver().openOutputStream(uri, "wt");
+        } catch (FileNotFoundException | IllegalArgumentException | UnsupportedOperationException e) {
+            // Not every app that keeps files knows this one.
+            out = getContentResolver().openOutputStream(uri, "rwt");
+        }
+        if (out == null) {
+            throw new IOException("the app that has the place is gone");
+        }
+        return out;
+    }
+
+    /** Fails if a file that can be read isn't what was written: some apps say nothing. */
+    private void check(Uri uri, byte[] song) throws IOException {
+        byte[] there;
+        try {
+            there = contents(uri);
+        } catch (IOException | RuntimeException e) {
+            // One that is only written to can't be checked.
+            return;
+        }
+        if (!Arrays.equals(there, song)) {
+            throw new IOException("only a part of it was written");
+        }
+    }
+
     private void show(Intent intent, int request) {
         runOnUiThread(() -> {
             try {
@@ -276,6 +347,9 @@ public class MainActivity extends NativeActivity {
         }
         if (request == OPEN) {
             open(data);
+        } else if (request == SAVE) {
+            Uri uri = data.getData();
+            new Thread(() -> put(uri), "save").start();
         } else if (sounds != null) {
             // Without it, Android ended the app while the picker was there:
             // the set has to be picked again.

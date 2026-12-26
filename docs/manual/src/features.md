@@ -13,7 +13,7 @@ button there too.
 
 | Feature | Tests |
 | --- | --- |
-| Opens Guitar Pro 3 to 8 files (.gp3, .gp4, .gp5, .gpx, .gp), through the desktop's own plugins | `opens_guitar_pro_3`, `opens_guitar_pro_4`, `opens_guitar_pro_5`, `opens_guitar_pro_6`, `opens_guitar_pro_7_and_8`, `every_corpus_file_opens_and_plays` |
+| Opens Guitar Pro 3 to 8 files (.gp3, .gp4, .gp5, .gpx, .gp), through the desktop's own plugins | `opens_guitar_pro_3`, `opens_guitar_pro_4`, `opens_guitar_pro_5`, `opens_guitar_pro_6`, `opens_guitar_pro_7_and_8`, `every_corpus_file_opens_is_saved_and_plays` |
 | Opens MIDI files (.mid, .midi, .kar, .rmi) | `opens_midi_files` |
 | Opens a file whatever another app called it, and says why when it can't | `a_file_with_the_wrong_name_still_opens`, `says_why_a_file_does_not_open` |
 | Opens a file from the file picker or another app, also before the app has started | `a_file_given_before_the_window_waits_for_it` |
@@ -60,3 +60,8 @@ button there too.
 | Selecting beats: the caret's bar, or the bars of the loop, with two ends to drag to any beat, also over many bars. Rhythm, a rest and Delete then go for all of them | `beats_are_selected_with_two_ends_to_drag`, `a_tool_goes_for_all_that_is_selected` |
 | Cut, copy and paste, of what is selected or of the caret's beat, also into another song | `cut_copy_and_paste_beats`, `what_was_copied_can_be_pasted_into_another_song` |
 | Effects: hammer-on or pull-off, a slide, a bend by a tone or a semitone, and palm mute, on the caret's note or on all that is selected. A bend and a palm mute are heard at once | `effects_go_on_the_note_and_off_again` |
+| Work is kept in the app's own folder after every change, and is there again after Android ended the app, after another song and after an update of the app. A pencil in the list marks the songs with changes that are in no file; they stay in the list however many are opened later | `changes_are_kept_as_they_are_made_and_are_there_at_the_next_start`, `a_song_as_its_file_again_is_not_kept`, `a_song_with_changes_stays_whatever_becomes_of_its_file`, `a_kept_song_is_whole_and_the_newest`, `a_song_kept_before_an_update_still_opens` |
+| Says so when work can't be kept, as on a full disk | `a_change_that_cannot_be_kept_is_said` |
+| Saving to a file with Android's picker, also when Android ends the app meanwhile. The work goes only once the file is written and read back; a save that fails loses nothing | `a_song_its_format_holds_is_saved_without_a_question`, `a_song_saved_after_the_app_was_ended_is_saved`, `a_change_made_while_a_song_is_saved_stays`, `a_saved_song_is_its_new_file` |
+| Before saving, says what the format can't hold and what was left out when the file was opened, and offers Guitar Pro 7's format as well, or alone where the app can't write the song's own (Guitar Pro 3, 4 and 6) | `what_a_format_cannot_hold_is_said_first`, `a_song_is_offered_in_the_formats_that_hold_it`, `every_corpus_file_opens_is_saved_and_plays` |
+| Back to the song as its file is, which can be undone | `a_song_as_its_file_again_is_not_kept` |
