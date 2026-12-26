@@ -6,8 +6,10 @@
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, OnceLock};
 
-use oxiguitar_host::{Core, Folders, Level, NO_DISPLAY, OpenError, Plugins, SharedSettings};
+use oxiguitar_host::{Core, Folders, Level, NO_DISPLAY, OpenError, Plugins};
 use oxiguitar_model::Score;
+
+use crate::kept;
 
 /// An open file.
 #[derive(Clone, Debug)]
@@ -26,6 +28,18 @@ impl Document {
             "" => &self.name,
             title => title,
         }
+    }
+
+    /// What the window calls each track: its name, or its number.
+    pub fn track_names(&self) -> impl Iterator<Item = String> {
+        (1..).zip(&self.score.tracks).map(|(n, t)| {
+            let name = t.name.trim();
+            if name.is_empty() {
+                n.to_string()
+            } else {
+                name.to_owned()
+            }
+        })
     }
 }
 
@@ -91,7 +105,7 @@ fn find(data: &Path, cache: &Path) -> Plugins {
     };
     let plugins = Plugins::discover(
         &folders.default_plugin_folders(),
-        SharedSettings::default(),
+        kept::settings(data),
         NO_DISPLAY,
         Arc::new(Log),
     );
@@ -114,5 +128,18 @@ mod tests {
         assert_eq!(named(&score).title(), "riff.gp5");
         score.info.title = "Riff".into();
         assert_eq!(named(&score).title(), "Riff");
+    }
+
+    #[test]
+    fn a_track_without_a_name_goes_by_its_number() {
+        let mut score = Score::new();
+        score.tracks = vec![Default::default(); 2];
+        score.tracks[0].name = " ".into();
+        score.tracks[1].name = "Bass ".into();
+        let document = Document {
+            name: "riff.gp5".into(),
+            score: Arc::new(score),
+        };
+        assert_eq!(document.track_names().collect::<Vec<_>>(), ["1", "Bass"]);
     }
 }

@@ -11,30 +11,32 @@ use std::path::Path;
 use android_activity::AndroidApp;
 use jni::objects::{JByteArray, JClass, JObject, JString};
 use jni::sys::jint;
-use jni::{EnvUnowned, JavaVM, jni_sig, jni_str};
-use oxiguitar_mobile::{Place, opened, run};
+use jni::{Env, EnvUnowned, JValue, JavaVM, jni_sig, jni_str};
+use oxiguitar_mobile::{System, back, opened, run};
 
 /// Where Android starts the program, on a thread of its own.
 #[unsafe(no_mangle)]
 fn android_main(app: AndroidApp) {
     let ran = crate::backend::init(app.clone())
         .map_err(|e| e.to_string())
-        .and_then(|()| place(app))
-        .and_then(|place| run(place).map_err(|e| e.to_string()));
+        .and_then(|()| system(app))
+        .and_then(|system| run(system).map_err(|e| e.to_string()));
     if let Err(why) = ran {
         eprintln!("ended: {why}");
     }
 }
 
-fn place(app: AndroidApp) -> Result<Place, String> {
+fn system(app: AndroidApp) -> Result<System, String> {
     let data = app
         .internal_data_path()
         .ok_or("Android gave no data folder")?;
     copy_plugins(&app, &data).map_err(|e| format!("the plugins can't be copied: {e}"))?;
-    Ok(Place {
+    let other = app.clone();
+    Ok(System {
         cache: data.with_file_name("cache"),
         data,
         pick: Box::new(move || pick(&app)),
+        covered: Box::new(move |over| over_page(&other, over)),
     })
 }
 
@@ -68,21 +70,52 @@ fn copy_plugins(app: &AndroidApp, data: &Path) -> std::io::Result<()> {
     std::fs::write(kept, digest)
 }
 
-/// Shows Android's document picker; the file comes back through `opened`.
-fn pick(app: &AndroidApp) {
+/// Calls Java with the activity, on whichever of the app's threads this is.
+fn with_activity<T>(
+    app: &AndroidApp,
+    f: impl FnOnce(&mut Env<'_>, &JObject<'_>) -> jni::errors::Result<T>,
+) -> jni::errors::Result<T> {
     // SAFETY: android-activity gives the process's Java VM, which lives as
     // long as the process.
     let vm = unsafe { JavaVM::from_raw(app.vm_as_ptr().cast()) };
-    let shown = vm.attach_current_thread(|env| -> jni::errors::Result<()> {
+    vm.attach_current_thread(|env| {
         // SAFETY: a global reference to the activity that android-activity
         // holds while the app runs, only borrowed for the call.
         let activity = unsafe { JObject::from_raw(env, app.activity_as_ptr().cast()) };
-        env.call_method(&activity, jni_str!("pick"), jni_sig!("()V"), &[])?;
-        Ok(())
+        f(env, &activity)
+    })
+}
+
+/// Shows Android's document picker; the file comes back through `opened`.
+fn pick(app: &AndroidApp) {
+    let shown = with_activity(app, |env, activity| {
+        env.call_method(activity, jni_str!("pick"), jni_sig!("()V"), &[])
+            .map(drop)
     });
     if let Err(e) = shown {
         opened(Err(format!("Android's file picker didn't open: {e}")));
     }
+}
+
+/// Whether Back is for the app, to close what is over the page.
+fn over_page(app: &AndroidApp, over: bool) {
+    let told = with_activity(app, |env, activity| {
+        let over = [JValue::Bool(over)];
+        env.call_method(activity, jni_str!("overPage"), jni_sig!("(Z)V"), &over)
+            .map(drop)
+    });
+    if let Err(e) = told {
+        eprintln!("Back leaves the app: {e}");
+    }
+}
+
+/// `MainActivity.back`: Back was used while something was over the page.
+#[unsafe(no_mangle)]
+extern "system" fn Java_io_github_mateusrdp_oxiguitar_MainActivity_back<'local>(
+    _: EnvUnowned<'local>,
+    _: JClass<'local>,
+) {
+    back();
 }
 
 /// `MainActivity.covered`: what the system's bars and the cut-outs cover, in

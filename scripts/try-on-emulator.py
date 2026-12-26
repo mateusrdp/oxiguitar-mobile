@@ -6,7 +6,8 @@
     python3 scripts/try-on-emulator.py APK OUT-DIR
 
 It installs the APK, opens a file of every format from another app, scrolls,
-pinches, turns the phone, picks a file, leaves with Back and comes back.
+pinches, presses every button, turns the phone, picks a file, leaves with Back
+and comes back.
 Screenshots and the log go in OUT-DIR. The emulator needs an image that lets
 adb be root (`google_apis`, not `google_apis_playstore`): only root can touch
 with two fingers.
@@ -25,7 +26,12 @@ from PIL import Image, ImageChops
 ROOT = Path(__file__).resolve().parent.parent
 APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
-SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp"]
+SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
+# The buttons of the bar, in order, and its colour and height (app/ui).
+BUTTONS = ["open", "tracks", "pages", "dark", "hide"]
+BAR = (0x2B, 0x2C, 0x30)
+DARK = (0x1E, 0x1F, 0x22)
+LINE = 52
 
 apk, out = sys.argv[1], Path(sys.argv[2])
 failures = []
@@ -80,10 +86,44 @@ def changed(a, b):
     return sum(difference.histogram()[32:]) / (difference.width * difference.height)
 
 
+def part(image, colour):
+    """How much of the screen has a colour, give or take the renderer's rounding."""
+    off = ImageChops.difference(image, Image.new("RGB", image.size, colour)).split()
+    worst = ImageChops.lighter(ImageChops.lighter(off[0], off[1]), off[2])
+    return sum(worst.histogram()[:4]) / (image.width * image.height)
+
+
 def page_part(image):
     """How much of the screen is the page's white."""
-    grey = image.convert("L")
-    return sum(grey.histogram()[250:]) / (grey.width * grey.height)
+    return part(image, (255, 255, 255))
+
+
+def bar(image):
+    """The top and the bottom of the bar of an upright phone, or None."""
+    rows = [y for y in range(image.height) if all(abs(a - b) < 4 for a, b in zip(image.getpixel((2, y)), BAR))]
+    return (rows[0], rows[-1]) if rows else None
+
+
+def tap(x, y, wait=2):
+    shell(f"input tap {x:.0f} {y:.0f}")
+    time.sleep(wait)
+
+
+def push(button):
+    """Press a button of the bar of an upright phone."""
+    screen = shot("now")
+    at = bar(screen)
+    if at is None:
+        expect(f"the bar is there, to press {button}", False)
+        return
+    half = LINE / 2 * density()
+    step = (screen.width - 2 * half) / (len(BUTTONS) - 1)
+    # A sheet over the bar has its colour: the buttons are the last line.
+    tap(half + BUTTONS.index(button) * step, at[1] - half)
+
+
+def density():
+    return int(re.findall(r"(\d+)", shell("wm density"))[-1]) / 160
 
 
 def start():
@@ -165,6 +205,53 @@ def press(pattern):
     return False
 
 
+def buttons():
+    """Every button of the viewer, on a song with several tracks."""
+    expect("opens a song to press the buttons on", hand_over("band.mid"))
+    time.sleep(2)
+    first = shot("5-first-track")
+    push("tracks")
+    lines = shot("5-tracks")
+    expect("lists the tracks", bar(lines) and bar(first) and bar(lines)[0] < bar(first)[0] - 200)
+    shell("input keyevent BACK")
+    time.sleep(2)
+    expect("Back closes the list, not the app", running() and changed(first, shot("now")) < 0.01)
+    push("tracks")
+    # The third line of the list.
+    tap(first.width / 2, bar(lines)[0] + (8 + 2.5 * LINE) * density())
+    third = shot("5-third-track")
+    expect("shows the track that was chosen", changed(first, third) > 0.01 and page_part(third) > 0.4)
+    push("pages")
+    pages = shot("5-pages")
+    expect("lays the song out in pages", changed(third, pages) > 0.02 and page_part(pages) > 0.2)
+    push("dark")
+    dark = shot("5-dark")
+    expect("has a dark page", page_part(dark) < 0.02 and part(dark, DARK) > 0.2)
+    push("dark")
+    push("pages")
+    expect("goes back to the light, long page", changed(third, shot("now")) < 0.01)
+    push("hide")
+    hidden = shot("5-hidden")
+    expect("puts the buttons away", page_part(hidden) > page_part(third))
+    tap(third.width - 30 * density(), sum(bar(third)) / 2)
+    expect("brings the buttons back", changed(third, shot("now")) < 0.01)
+
+
+def pick(name):
+    """Pick a file in Android's picker, wherever the picker opened."""
+    wanted = f'text="{name}'
+    if press(wanted):
+        return True
+    press('content-desc="Show roots"')
+    press('text="Downloads"')
+    for _ in range(3):
+        if press(wanted):
+            return True
+        shell("input swipe 500 1600 500 600 300")
+        time.sleep(2)
+    return False
+
+
 def main():
     out.mkdir(parents=True, exist_ok=True)
     adb("root")
@@ -200,35 +287,32 @@ def main():
     else:
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
+    buttons()
+
     shell("settings put system accelerometer_rotation 0")
     shell("settings put system user_rotation 1")
     time.sleep(4)
-    turned = shot("5-turned")
+    turned = shot("6-turned")
     expect("fills the screen when turned", running() and turned.width > turned.height and page_part(turned) > 0.4)
     shell("settings put system user_rotation 0")
     time.sleep(3)
 
-    # Open is the button at the top right: 40 dp from the edge, and 28 below
-    # the status bar, which is 24 or more.
-    dp = int(re.findall(r"(\d+)", shell("wm density"))[-1]) / 160
-    bar = re.search(r"statusBars[^\n]*frame=\[0,0\]\[\d+,(\d+)\]", shell("dumpsys window"))
-    top = int(bar[1]) if bar else 24 * dp
     adb("logcat", "-c")
-    shell(f"input tap {width - 40 * dp:.0f} {top + 28 * dp:.0f}")
-    time.sleep(6)
-    shot("6-picker")
-    picked = press('text="long-song.gp') or (press('content-desc="Show roots"') and press('text="Downloads"') and press('text="long-song.gp'))
-    expect("opens a file from the picker", picked and logged("opened long-song.gp"))
+    push("open")
+    time.sleep(4)
+    shot("7-picker")
+    expect("opens a file from the picker", pick("band.mid") and logged("opened band.mid"))
     time.sleep(2)
-    shot("7-picked")
+    shot("8-picked")
 
     shell("input keyevent BACK")
     time.sleep(2)
     start()
     time.sleep(4)
-    shot("8-again")
+    shot("9-again")
     expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
 
+    (out / "now.png").unlink(missing_ok=True)
     log = adb("logcat", "-d")
     (out / "logcat.txt").write_text(log)
     wrong = [line for line in log.splitlines() if re.search(r"panicked|FATAL EXCEPTION|Fatal signal|ended:", line)]

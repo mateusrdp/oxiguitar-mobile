@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
-import { Button } from "std-widgets.slint";
+import { Icon, Icons } from "icons.slint";
+import { IconButton, Lines, Look } from "parts.slint";
 
 // One tile of the page, in logical pixels at the zoom it was drawn for.
 export struct Tile {
@@ -11,18 +12,30 @@ export struct Tile {
     image: image,
 }
 
+// A sheet of paper under the tiles, in the same pixels: the page keeps its
+// colour while its tiles are drawn again.
+export struct Paper {
+    y: length,
+    width: length,
+    height: length,
+}
+
+// What is open over the page.
+export enum Panel { none, tracks }
+
 export component AppWindow inherits Window {
     title: "OxiGuitar";
-    background: #202124;
+    background: Look.behind;
     preferred-width: 411px;
     preferred-height: 860px;
 
     in property <bool> has-document;
-    in property <string> document;
     // One sentence over the page, until it is tapped or replaced.
     in-out property <string> message;
 
     in property <[Tile]> tiles;
+    in property <[Paper]> papers;
+    in property <color> paper-colour;
     in property <length> canvas-width;
     in property <length> canvas-height;
     // The zoom on top of the tiles' own: 1 but for a pinch under way, and
@@ -33,37 +46,47 @@ export component AppWindow inherits Window {
     out property <length> view-width: page.width;
     out property <length> view-height: page.height;
 
+    in property <[string]> tracks;
+    in property <int> track;
+    // The page as on paper, rather than as wide as the screen.
+    in property <bool> pages;
+    in property <bool> dark;
+
+    // Whether the bar is there; without it the page has the whole screen.
+    in-out property <bool> bar: true;
+    in-out property <Panel> panel: Panel.none;
+
     callback open();
     callback view-changed();
     callback resized();
     callback pinched();
+    callback choose-track(int);
+    callback switch-pages();
+    callback switch-dark();
+    callback bar-changed();
+    // A panel came or went: the system's Back closes one that is there.
+    callback covered(bool);
 
-    VerticalLayout {
-        padding-top: root.safe-area-insets.top;
-        padding-bottom: root.safe-area-insets.bottom;
-        padding-left: root.safe-area-insets.left;
-        padding-right: root.safe-area-insets.right;
+    changed bar => { root.bar-changed(); }
+    changed panel => { root.covered(self.panel != Panel.none); }
 
-        if root.has-document: HorizontalLayout {
-            height: 56px;
-            padding: 8px;
-            padding-left: 16px;
-            spacing: 8px;
-            Text {
-                text: root.document;
-                color: white;
-                font-size: 18px;
-                vertical-alignment: center;
-                overflow: elide;
-                horizontal-stretch: 1;
-            }
-            Button {
-                text: "Open";
-                clicked => { root.open(); }
-            }
-        }
+    // The bar is where the thumb is: at the bottom of a tall window, at the
+    // right of a wide one, whose height is worth more.
+    property <bool> wide: root.width > root.height;
+    property <length> bar-width: root.has-document && root.bar && root.wide ? Look.touch : 0px;
+    property <length> bar-height: root.has-document && root.bar && !root.wide ? Look.touch : 0px;
 
-        Rectangle {
+    area := Rectangle {
+        x: root.safe-area-insets.left;
+        y: root.safe-area-insets.top;
+        width: root.width - self.x - root.safe-area-insets.right;
+        height: root.height - self.y - root.safe-area-insets.bottom;
+
+        view := Rectangle {
+            x: 0px;
+            y: 0px;
+            width: parent.width - root.bar-width;
+            height: parent.height - root.bar-height;
             clip: true;
 
             pinch := ScaleRotateGestureHandler {
@@ -89,6 +112,9 @@ export component AppWindow inherits Window {
                 ended => { root.pinched(); }
 
                 page := Flickable {
+                    // A page narrower than the screen is in its middle.
+                    property <length> left: max(0px, (self.width - root.canvas-width * root.live) / 2);
+
                     content-width: max(self.width, root.canvas-width * root.live);
                     content-height: max(self.height, root.canvas-height * root.live);
                     changed content-x => { root.view-changed(); }
@@ -96,60 +122,154 @@ export component AppWindow inherits Window {
                     changed width => { root.resized(); }
                     changed height => { root.resized(); }
 
+                    for p in root.papers: Rectangle {
+                        x: page.left;
+                        y: p.y * root.live;
+                        width: p.width * root.live;
+                        height: p.height * root.live;
+                        background: root.paper-colour;
+                    }
+
+                    // On whole pixels of the screen, or the notes blur and
+                    // the tiles' edges show.
                     for t in root.tiles: Image {
-                        x: t.x * root.live;
-                        y: t.y * root.live;
+                        x: round((page.left + t.x * root.live + page.content-x) / 1phx) * 1phx - page.content-x;
+                        y: round((t.y * root.live + page.content-y) / 1phx) * 1phx - page.content-y;
                         width: t.size * root.live;
                         height: t.size * root.live;
                         source: t.image;
                     }
                 }
             }
+        }
 
-            if !root.has-document: VerticalLayout {
-                alignment: center;
-                spacing: 24px;
-                padding: 32px;
-                Text {
-                    text: "OxiGuitar";
-                    color: white;
-                    font-size: 32px;
-                    horizontal-alignment: center;
-                }
-                Text {
-                    text: "Guitar Pro and MIDI files";
-                    color: #bdc1c6;
-                    font-size: 16px;
-                    horizontal-alignment: center;
-                    wrap: word-wrap;
-                }
-                HorizontalLayout {
-                    alignment: center;
-                    Button {
-                        text: "Open a file";
-                        clicked => { root.open(); }
-                    }
+        if !root.has-document: IconButton {
+            x: (parent.width - self.width) / 2;
+            y: parent.height * 0.6;
+            width: 88px;
+            height: 88px;
+            border-radius: 44px;
+            border-width: 2px;
+            border-color: Look.faint;
+            icon: Icons.folder;
+            size: 36px;
+            label: "Open a file";
+            clicked => { root.open(); }
+        }
+
+        // Without the bar: what brings it back, faint over the page.
+        if root.has-document && !root.bar: IconButton {
+            x: parent.width - self.width - 4px;
+            y: parent.height - self.height - 4px;
+            background: #2b2c30a0;
+            icon: root.wide ? Icons.left : Icons.up;
+            label: "Show the buttons";
+            clicked => { root.bar = true; }
+        }
+
+        if root.has-document && root.bar: Rectangle {
+            property <int> count: 5;
+            // Every button takes the same part of the bar.
+            property <length> step-x: root.wide ? 0px : (self.width - Look.touch) / (self.count - 1);
+            property <length> step-y: root.wide ? (self.height - Look.touch) / (self.count - 1) : 0px;
+
+            x: root.wide ? view.width : 0px;
+            y: root.wide ? 0px : view.height;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+            background: Look.bar;
+
+            IconButton {
+                x: 0px;
+                y: 0px;
+                icon: Icons.folder;
+                label: "Open a file";
+                clicked => { root.open(); }
+            }
+            IconButton {
+                x: 1 * parent.step-x;
+                y: 1 * parent.step-y;
+                icon: Icons.tracks;
+                label: "Tracks";
+                on: root.panel == Panel.tracks;
+                clicked => { root.panel = root.panel == Panel.tracks ? Panel.none : Panel.tracks; }
+            }
+            IconButton {
+                x: 2 * parent.step-x;
+                y: 2 * parent.step-y;
+                icon: Icons.page;
+                label: "Pages";
+                on: root.pages;
+                clicked => { root.switch-pages(); }
+            }
+            IconButton {
+                x: 3 * parent.step-x;
+                y: 3 * parent.step-y;
+                icon: Icons.moon;
+                label: "Dark page";
+                on: root.dark;
+                clicked => { root.switch-dark(); }
+            }
+            IconButton {
+                x: 4 * parent.step-x;
+                y: 4 * parent.step-y;
+                icon: root.wide ? Icons.right : Icons.down;
+                label: "Hide the buttons";
+                clicked => {
+                    root.panel = Panel.none;
+                    root.bar = false;
                 }
             }
+        }
 
-            if root.message != "": Rectangle {
+        // A tap beside an open panel closes it, and does nothing else.
+        if root.panel != Panel.none: TouchArea {
+            width: view.width;
+            height: view.height;
+            clicked => { root.panel = Panel.none; }
+        }
+
+        if root.panel == Panel.tracks: Rectangle {
+            // Beside the bar, as tall as its lines and never over the whole
+            // page.
+            width: root.wide ? min(360px, view.width * 0.6) : view.width;
+            height: min(root.tracks.length * Look.touch + 16px, view.height * (root.wide ? 1 : 0.6));
+            x: view.width - self.width;
+            y: view.height - self.height;
+            background: Look.bar;
+            border-top-left-radius: 16px;
+            border-top-right-radius: root.wide ? 0px : 16px;
+            clip: true;
+
+            Lines {
+                y: 8px;
+                height: parent.height - 16px;
+                names: root.tracks;
+                chosen: root.track;
+                picked(i) => {
+                    root.panel = Panel.none;
+                    root.choose-track(i);
+                }
+            }
+        }
+
+        if root.message != "": Rectangle {
+            x: 16px;
+            y: view.height - self.height - 16px;
+            width: view.width - 32px;
+            height: words.preferred-height + 24px;
+            background: #3c4043;
+            border-radius: 8px;
+            words := Text {
                 x: 16px;
-                y: parent.height - self.height - 16px;
                 width: parent.width - 32px;
-                height: words.preferred-height + 24px;
-                background: #3c4043;
-                border-radius: 8px;
-                words := Text {
-                    x: 16px;
-                    width: parent.width - 32px;
-                    text: root.message;
-                    color: white;
-                    font-size: 14px;
-                    wrap: word-wrap;
-                }
-                TouchArea {
-                    clicked => { root.message = ""; }
-                }
+                text: root.message;
+                color: white;
+                font-size: 14px;
+                wrap: word-wrap;
+            }
+            TouchArea {
+                clicked => { root.message = ""; }
             }
         }
     }
