@@ -2542,49 +2542,49 @@ dependencies = [
 
 [[package]]
 name = "mobile-plugin-gp"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-gp-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gp3"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-gp3-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gp4"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-gp4-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gp5"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-gp5-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gpx"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-gpx-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-midi"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-midi-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-midi-file"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "oxiguitar-midi-file-plugin",
 ]
@@ -3190,7 +3190,7 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-android"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "android-activity",
  "cpal",
@@ -3325,7 +3325,7 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-mobile"
-version = "0.0.0"
+version = "1.0.0"
 dependencies = [
  "i-slint-backend-testing",
  "i-slint-core",
