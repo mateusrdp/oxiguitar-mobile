@@ -53,3 +53,7 @@ button there too.
 | A note that is written is heard, with the others of its beat and at the tempo of its place, but not while the system lets the app make no sound | `one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord`, `notes_written_faster_than_the_sound_gets_ready_are_heard`, `a_beat_alone_has_the_tempo_of_its_place`, `a_note_is_written_in_silence_during_a_call` |
 | An edited song keeps its instruments: only its notes are made ready again | `an_edited_song_keeps_its_instruments`, `a_changed_song_keeps_its_instruments_and_the_output` |
 | The strip scrolls, by the finger or on an eInk screen by as many as are seen, and can be put away | `the_strip_scrolls_and_can_be_put_away` |
+| Rhythm: a longer or shorter note, a dot, a triplet, a rest, a tie, and deleting a note or a rest | `rhythm_is_changed_at_the_caret`, `what_is_deleted_depends_on_where_the_caret_is` |
+| Arrows move the caret by beats and by strings, which are too close together for a thumb, and add bars after the last | `arrows_go_on_and_add_bars_at_the_end` |
+| A tablet shows every tool at once, upright or turned; a phone opens a row of them, which scrolls | `a_tablet_shows_every_tool_at_once_and_a_phone_opens_a_row` |
+| What is being edited stays in sight, however the page changes | `what_is_edited_stays_in_sight` |

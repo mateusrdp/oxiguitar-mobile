@@ -513,6 +513,14 @@ pub(crate) fn window(
             }
         }
     });
+    ui.on_use_tool({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |tool| {
+            if let Some(ui) = ui.upgrade() {
+                editing::use_tool(&state, &ui, tool);
+            }
+        }
+    });
     ui.on_undo(with(&state, &ui, |s, ui| {
         editing::change(s, ui, Editor::undo);
     }));
@@ -523,6 +531,7 @@ pub(crate) fn window(
         if ui.get_view_width() == s.borrow().size.0 {
             // Taller or shorter only: the same page, more or less of it.
             ask_tiles(s, ui);
+            editing::follow(s, ui);
         } else {
             lay_out(s, ui);
         }
@@ -970,6 +979,7 @@ fn draw(state: &Shared, ui: &AppWindow) {
     playing::show_cursor(&state.borrow(), ui);
     playing::show_controls(&state.borrow(), ui);
     ask_tiles(state, ui);
+    editing::follow(state, ui);
 }
 
 /// The sheets of the page there is, in the window's pixels.

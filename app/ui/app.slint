@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { Bar, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip } from "parts.slint";
+import { Bar, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip, StripButton } from "parts.slint";
 
 export { Ink, Look }
 
@@ -51,6 +51,17 @@ export struct Caret {
     height: length,
     string-top: length,
     string-height: length,
+}
+
+// What the pencil does besides writing notes.
+export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, delete }
+
+// What the caret's note and beat are.
+export struct Marks {
+    rest: bool,
+    tie: bool,
+    dot: bool,
+    triplet: bool,
 }
 
 // What is open over the page.
@@ -129,8 +140,12 @@ export component AppWindow inherits Window {
     // What can be written at the caret, and which of it is there, or -1.
     in property <[int]> keys;
     in property <int> key-here: -1;
-    // Whether what is above the bar for editing is there.
+    in property <Marks> marks;
+    in property <bool> can-delete;
+    // Whether what is above the bar for editing is there. A phone has room for
+    // the frets alone, and opens the other tools when they are asked for.
     in-out property <bool> tools: true;
+    in-out property <bool> more;
     // Nothing is changed while it plays or scrolls.
     property <bool> edits: root.editing && !root.playing && !root.scrolling;
 
@@ -169,6 +184,7 @@ export component AppWindow inherits Window {
     callback change-speed(int);
     callback switch-editing();
     callback write-note(int);
+    callback use-tool(Tool);
     callback undo();
     callback redo();
     // A point of the page was tapped, in the pixels of `cursor` and `live`.
@@ -212,8 +228,10 @@ export component AppWindow inherits Window {
     property <int> pencil-at: 3;
     property <bool> second: !root.editing && ((root.beside == Row.screen && !root.screen-in) || (root.beside == Row.practice && !root.practice-in));
     // The strip of frets, next to the bar.
-    property <bool> strip: root.editing && root.tools && root.keys.length > 0;
-    property <int> rows: 1 + (root.second ? 1 : 0) + (root.strip ? 1 : 0);
+    property <bool> strip: root.editing && root.tools;
+    // The other tools, beyond the strip.
+    property <bool> toolbox: root.strip && (root.large || root.more);
+    property <int> rows: 1 + (root.second ? 1 : 0) + (root.strip ? 1 : 0) + (root.toolbox ? 1 : 0);
     property <length> bars: root.has-document && root.bar ? root.rows * Look.touch : 0px;
     property <length> bar-width: root.wide ? root.bars : 0px;
     property <length> bar-height: root.wide ? 0px : root.bars;
@@ -541,11 +559,20 @@ export component AppWindow inherits Window {
             width: root.wide ? Look.touch : parent.width;
             height: root.wide ? parent.height : Look.touch;
 
-            strip := Strip {
+            IconButton {
                 x: 0px;
                 y: 0px;
-                width: parent.width;
-                height: parent.height;
+                icon: Icons.delete;
+                label: "Delete";
+                enabled: root.edits && root.can-delete;
+                clicked => { root.use-tool(Tool.delete); }
+            }
+            Strip {
+                property <length> beside: root.large ? Look.touch : 2 * Look.touch;
+                x: root.wide ? 0px : Look.touch;
+                y: root.wide ? Look.touch : 0px;
+                width: parent.width - (root.wide ? 0px : self.beside);
+                height: parent.height - (root.wide ? self.beside : 0px);
                 wide: root.wide;
                 count: root.keys.length;
 
@@ -556,6 +583,56 @@ export component AppWindow inherits Window {
                     on: key == root.key-here;
                     enabled: root.edits;
                     clicked => { root.write-note(key); }
+                }
+            }
+            if !root.large: IconButton {
+                x: parent.width - self.width;
+                y: parent.height - self.height;
+                icon: Icons.note;
+                label: "More tools";
+                on: root.more;
+                clicked => { root.more = !root.more; }
+            }
+        }
+
+        if root.has-document && root.bar && root.toolbox: Bar {
+            wide: root.wide;
+            count: 2;
+            x: root.wide ? parent.width - 3 * Look.touch : 0px;
+            y: root.wide ? 0px : parent.height - 3 * Look.touch;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+
+            box := Strip {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                wide: root.wide;
+                spread: true;
+                count: 10;
+
+                for tool[i] in [
+                    { tool: Tool.left, icon: Icons.left, label: "Beat before" },
+                    { tool: Tool.up, icon: Icons.up, label: "String above" },
+                    { tool: Tool.down, icon: Icons.down, label: "String below" },
+                    { tool: Tool.right, icon: Icons.right, label: "Next beat" },
+                    { tool: Tool.rest, icon: Icons.rest, label: "Rest" },
+                    { tool: Tool.tie, icon: Icons.tie, label: "Tie" },
+                    { tool: Tool.longer, icon: Icons.longer, label: "Longer" },
+                    { tool: Tool.shorter, icon: Icons.shorter, label: "Shorter" },
+                    { tool: Tool.dot, icon: Icons.dot, label: "Dot" },
+                    { tool: Tool.triplet, icon: Icons.triplet, label: "Triplet" },
+                ]: StripButton {
+                    wide: root.wide;
+                    index: i;
+                    start: box.start;
+                    step: box.step;
+                    icon: tool.icon;
+                    label: tool.label;
+                    enabled: root.edits;
+                    on: tool.tool == Tool.rest ? root.marks.rest : tool.tool == Tool.tie ? root.marks.tie : tool.tool == Tool.dot ? root.marks.dot : tool.tool == Tool.triplet && root.marks.triplet;
+                    clicked => { root.use-tool(tool.tool); }
                 }
             }
         }

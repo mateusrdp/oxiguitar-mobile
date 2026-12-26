@@ -174,12 +174,18 @@ export component Roll inherits SwipeGestureHandler {
 export component Strip inherits SwipeGestureHandler {
     in property <bool> wide;
     in property <int> count;
-    property <length> long: root.count * Look.touch;
+    // As far apart as they have room, if that is asked for: then those that fit
+    // are at the end, by the thumb.
+    in property <bool> spread;
+    out property <length> step: root.spread ? clamp(root.seen / root.count, Look.touch - 4px, 1.5 * Look.touch) : Look.touch;
+    // Where the first is.
+    out property <length> start: root.spread ? max(0px, root.seen - root.long) : 0px;
+    property <length> long: root.count * root.step;
     property <length> seen: root.wide ? root.height : root.width;
 
     function turn(on: bool) {
         // One cell stays in sight.
-        let by = max(1, floor(root.seen / Look.touch) - 1) * Look.touch * (on ? -1 : 1);
+        let by = max(1, floor(root.seen / root.step) - 1) * root.step * (on ? -1 : 1);
         let to = clamp((root.wide ? flick.content-y : flick.content-x) + by, min(0px, root.seen - root.long), 0px);
         if (root.wide) {
             flick.content-y = to;
@@ -203,6 +209,18 @@ export component Strip inherits SwipeGestureHandler {
         content-height: root.wide ? max(root.height, root.long) : root.height;
         @children
     }
+}
+
+// A button in a strip, the one at `index`.
+export component StripButton inherits IconButton {
+    in property <bool> wide;
+    in property <int> index;
+    in property <length> start;
+    in property <length> step;
+
+    property <length> at: root.start + root.index * root.step + (root.step - Look.touch) / 2;
+    x: root.wide ? 0px : root.at;
+    y: root.wide ? root.at : 0px;
 }
 
 // A number to write: a fret, or an element of the drum kit.
