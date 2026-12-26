@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 """Check that an APK is what a release has to be, and fail if it isn't.
 
-    ANDROID_HOME=... python3 scripts/check-apk.py APK [--certificate FILE]
+    ANDROID_HOME=... python3 scripts/check_apk.py APK [--certificate FILE]
 
 FILE holds the SHA-256 fingerprint of the certificate it must be signed with,
 as keytool prints it: android/certificate.sha256 for a release. Android refuses
@@ -67,7 +67,7 @@ def main():
     asked = parser.parse_args()
     wrong = list(check_signature(asked.apk, asked.certificate))
     for sentence in wrong:
-        print(f"check-apk.py: {asked.apk.name}: {sentence}", file=sys.stderr)
+        print(f"check_apk.py: {asked.apk.name}: {sentence}", file=sys.stderr)
     if not wrong:
         print(f"{asked.apk.name} is right")
     return 1 if wrong else 0
