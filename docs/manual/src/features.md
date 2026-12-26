@@ -57,3 +57,5 @@ button there too.
 | Arrows move the caret by beats and by strings, which are too close together for a thumb, and add bars after the last | `arrows_go_on_and_add_bars_at_the_end` |
 | A tablet shows every tool at once, upright or turned; a phone opens a row of them, which scrolls | `a_tablet_shows_every_tool_at_once_and_a_phone_opens_a_row` |
 | What is being edited stays in sight, however the page changes | `what_is_edited_stays_in_sight` |
+| Selecting beats: the caret's bar, or the bars of the loop, with two ends to drag to any beat, also over many bars. Rhythm, a rest and Delete then go for all of them | `beats_are_selected_with_two_ends_to_drag`, `a_tool_goes_for_all_that_is_selected` |
+| Cut, copy and paste, of what is selected or of the caret's beat, also into another song | `cut_copy_and_paste_beats`, `what_was_copied_can_be_pasted_into_another_song` |

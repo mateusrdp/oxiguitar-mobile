@@ -295,17 +295,40 @@ def editing():
     expect("the note that is written is heard", has_output())
     time.sleep(1)
     written = shot("5-edit-written")
-    # What is lit on the strip changes too: only the page counts.
-    page = (0, before.height // 8, before.width, int(bottom - 2 * LINE * density()))
-    expect("a press on the strip writes a note", ImageChops.difference(before.crop(page), written.crop(page)).getbbox())
+
+    def page_differs(a, b):
+        # What is lit on the strip changes too: only the page counts.
+        page = (0, before.height // 8, before.width, int(bottom - 3 * LINE * density()))
+        return ImageChops.difference(a.crop(page), b.crop(page)).getbbox() is not None
+
+    expect("a press on the strip writes a note", page_differs(before, written))
     push("undo")
     undone = shot("5-edit-undone")
-    expect("undo takes it back", not ImageChops.difference(before.crop(page), undone.crop(page)).getbbox())
+    expect("undo takes it back", not page_differs(before, undone))
     # The last of the strip opens the other tools.
     more = (read.width - LINE / 2 * density(), bottom - 1.5 * LINE * density())
     tap(*more)
     opened = shot("5-edit-tools")
     expect("a phone opens the other tools", bar(opened)[0] < bar(undone)[0] - LINE)
+    # Those that are beyond the edge come with a finger along the row. There
+    # Select and its companions are the last four.
+    row = bottom - 2.5 * LINE * density()
+    for _ in range(2):
+        shell(f"input swipe {read.width * 9 // 10} {row:.0f} {read.width // 10} {row:.0f} 300")
+        time.sleep(1)
+    last = [read.width - (n + 0.5) * (LINE - 4) * density() for n in (3, 2, 1, 0)]
+    tap(last[0], row)
+    selected = shot("5-edit-selected")
+    expect("selects a bar, with two ends", middle_of(selected, LOOP))
+    tap(last[2], row)
+    tap(moved[0], moved[1] - 80 * density())
+    tap(last[3], row)
+    expect("pastes what was copied", page_differs(selected, shot("5-edit-pasted")))
+    push("undo")
+    for _ in range(2):
+        shell(f"input swipe {read.width // 10} {row:.0f} {read.width * 9 // 10} {row:.0f} 300")
+        time.sleep(1)
+    opened = shot("now")
     # A rest is the fifth of them.
     tap(4.5 * (LINE - 4) * density(), bottom - 2.5 * LINE * density())
     expect("a tool changes the beat", changed(opened, shot("5-edit-rest")) > 0)
