@@ -19,3 +19,4 @@
 - Saving, with Android's picker: first the app says what the format can't hold, and offers Guitar Pro 7's when another holds less. Until then changes are kept in the app, also when Android ends it or a save fails.
 - The screen stays on while a song is open, playing or not, with a button to switch that off.
 - A signed APK for 64-bit ARM on every release, `oxiguitar-VERSION-arm64-v8a.apk`, which installs over the one before.
+- A manual: installing by hand and with Obtainium, on devices that refuse apps from developers who aren't registered with Google too, then reading, editing and adding sounds.

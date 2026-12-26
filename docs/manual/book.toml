@@ -1,0 +1,20 @@
+# The manual of OxiGuitar for Android, built with mdBook and published to GitHub
+# Pages by .github/workflows/docs.yml. Build it locally with: mdbook build
+# docs/manual (the pages land in docs/manual/book/, which git ignores).
+
+[book]
+title = "OxiGuitar for Android"
+authors = ["Mateus Rocha de Paula", "The OxiGuitar contributors"]
+language = "en"
+src = "src"
+
+[output.html]
+git-repository-url = "https://github.com/mateusrdp/oxiguitar-mobile"
+edit-url-template = "https://github.com/mateusrdp/oxiguitar-mobile/edit/develop/docs/manual/{path}"
+default-theme = "light"
+preferred-dark-theme = "navy"
+no-section-label = true
+additional-css = ["icons.css"]
+
+[output.html.search]
+enable = true

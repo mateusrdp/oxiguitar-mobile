@@ -166,6 +166,7 @@ jobs:
       # With the runner's own Android tools, on APKs of a few lines and keys
       # made for the test.
       - run: python3 tests/test_release.py
+      - run: python3 scripts/manual-icons.py --check
 
   apk:
     name: APK (${{ matrix.abi }})

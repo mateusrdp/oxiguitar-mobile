@@ -1,0 +1,11 @@
+/* mdBook puts every picture on a line of its own, where a click enlarges it.
+   The app's icons are part of the sentence they are in, and nothing to
+   enlarge. */
+.content .checkbox-label:has(> img[src*="images/icons/"]) {
+    display: inline;
+    pointer-events: none;
+}
+.content img[src*="images/icons/"] {
+    margin: 0 2px;
+    vertical-align: middle;
+}

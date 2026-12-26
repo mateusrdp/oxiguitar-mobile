@@ -69,3 +69,4 @@ button there too.
 | An update keeps the songs, also those whose file is gone, and the work that is in no file. The APK for ARM is updated so on Android 11 and 16 in CI and again, signed, before a release | `a_song_kept_before_an_update_still_opens`, `coming_back_shows_the_same_song_at_the_same_place` |
 | An APK goes out only when it asks for no permission, has nothing of Google's, is built for 16 KB pages, and is the version, the processor and the app that it says | `stage:release scripts` |
 | A release goes out only with the certificate whose fingerprint is in the repository and in the manual | `stage:release scripts` |
+| The manual names the buttons by the app's own icons | `stage:manual icons` |
