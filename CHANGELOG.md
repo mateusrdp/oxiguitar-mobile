@@ -18,3 +18,4 @@
 - Editing, with a pencil: a tap puts the caret on a string and a beat, with undo and redo, and one press on a strip of frets writes a note there and plays it; note values, dots, triplets, rests and ties, and arrows that also add bars at the end; cut, copy and paste of what lies between two ends to drag; hammer-ons and pull-offs, slides, bends and palm mutes. With the pencil off nothing can change a song.
 - Saving, with Android's picker: first the app says what the format can't hold, and offers Guitar Pro 7's when another holds less. Until then changes are kept in the app, also when Android ends it or a save fails.
 - The screen stays on while a song is open, playing or not, with a button to switch that off.
+- A signed APK for 64-bit ARM on every release, `oxiguitar-VERSION-arm64-v8a.apk`, which installs over the one before.

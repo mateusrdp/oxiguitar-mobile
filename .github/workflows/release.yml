@@ -1,0 +1,76 @@
+# A v* tag, which only the maintainer's Release button makes (oxiguitar-packages,
+# Actions > Release), becomes a DRAFT release with the APK for phones and
+# tablets, signed with the release key. Publishing the draft is the
+# maintainer's; Obtainium sees it from then on.
+#
+# Pull requests build and try the same APK in ci.yml, with a debug key.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+
+env:
+  ABI: arm64-v8a
+
+jobs:
+  build:
+    name: APK
+    uses: ./.github/workflows/apk.yml
+    with:
+      abi: arm64-v8a
+
+  sign:
+    name: Sign
+    needs: build
+    runs-on: ubuntu-24.04
+    # Holds the key, and gives it only to runs of a v* tag (RELEASING.md).
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: oxiguitar-debug-${{ env.ABI }}
+      - name: The tag is the version of the APK
+        run: |
+          tools="$(find "$ANDROID_HOME/build-tools" -mindepth 1 -maxdepth 1 | sort -V | tail -n 1)"
+          version="$("$tools/aapt2" dump badging "oxiguitar-debug-$ABI.apk" | sed -n "s/^package:.* versionName='\([^']*\)'.*/\1/p")"
+          [[ "v$version" == "$GITHUB_REF_NAME" ]] || { echo "::error::The tag is $GITHUB_REF_NAME, and the APK is $version"; exit 1; }
+      - name: Sign
+        env:
+          ANDROID_KEYSTORE: ${{ secrets.ANDROID_KEYSTORE }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: scripts/sign-apk.sh "oxiguitar-debug-$ABI.apk" "dist/oxiguitar-${GITHUB_REF_NAME#v}-$ABI.apk"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: release-files
+          path: dist/*.apk
+          retention-days: 14
+          if-no-files-found: error
+
+  draft:
+    name: Draft release
+    needs: sign
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          name: release-files
+          path: dist
+      - name: Create the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${GITHUB_REF_NAME#v}"
+          scripts/release-notes.sh "$version" > notes.md
+          (cd dist && sha256sum -- *.apk > SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" --draft --title "OxiGuitar for Android $version" --notes-file notes.md dist/*
