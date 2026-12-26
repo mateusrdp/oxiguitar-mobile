@@ -484,7 +484,11 @@ pub(crate) fn window(
         let (state, ui) = (state.clone(), ui.as_weak());
         move |first, x, y| {
             if let Some(ui) = ui.upgrade() {
-                playing::move_loop(&state, &ui, first, x, y);
+                if edits(&state) {
+                    editing::drag(&state, &ui, first, x, y);
+                } else {
+                    playing::move_loop(&state, &ui, first, x, y);
+                }
             }
         }
     });
@@ -493,10 +497,7 @@ pub(crate) fn window(
         let (state, ui) = (state.clone(), ui.as_weak());
         move |x, y| {
             if let Some(ui) = ui.upgrade() {
-                let s = state.borrow();
-                let edits = s.editor.is_on() && !s.player.goes();
-                drop(s);
-                if edits {
+                if edits(&state) {
                     editing::tapped(&state, &ui, x, y);
                 } else {
                     playing::tapped(&state, &ui, x, y);
@@ -605,6 +606,12 @@ pub(crate) fn window(
     }
     take_given(&state, &ui);
     Ok(ui)
+}
+
+/// Whether what is done on the page is the pencil's, not the player's.
+fn edits(state: &Shared) -> bool {
+    let s = state.borrow();
+    s.editor.is_on() && !s.player.goes()
 }
 
 /// A callback over the window and its state.
@@ -752,7 +759,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
         }
         s.player.new_song(document.times.clone());
         s.document = Some(document);
-        s.editor = Editor::default();
+        s.editor = s.editor.for_another();
         s.timed = s.revision;
         editing::show(&s, ui);
         keep_awake(&mut s);

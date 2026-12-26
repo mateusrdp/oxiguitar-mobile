@@ -4,7 +4,9 @@
 //! Editing the open song, without the window: the caret, and every change with
 //! its undo. The commands themselves are the core's (`oxiguitar-edit`).
 
-use oxiguitar_edit::{Caret, Command, History, VOICES, onsets};
+use std::sync::Arc;
+
+use oxiguitar_edit::{Caret, Clip, Command, History, Paste, Selection, VOICES, onsets};
 use oxiguitar_layout::Hits;
 use oxiguitar_model::{
     Bar, Beat, BeatKind, MasterBar, NotePlace, Pitch, Score, Staff, Track, Tuplet, Voice, drums,
@@ -20,10 +22,22 @@ pub(crate) struct Editor {
     caret: Option<Caret>,
     /// Where it was when the pencil was last put down.
     last: Option<Caret>,
+    /// Beats of one voice, for what is done to more than one.
+    selection: Option<Selection>,
+    /// What was cut or copied.
+    clip: Option<Arc<Clip>>,
     history: History,
 }
 
 impl Editor {
+    /// For another song, into which what was copied can be pasted.
+    pub(crate) fn for_another(&self) -> Editor {
+        Editor {
+            clip: self.clip.clone(),
+            ..Editor::default()
+        }
+    }
+
     pub(crate) fn is_on(&self) -> bool {
         self.caret.is_some()
     }
@@ -46,11 +60,101 @@ impl Editor {
     /// taken up again.
     pub(crate) fn put_down(&mut self) {
         self.last = self.caret.take();
+        self.selection = None;
     }
 
-    /// Moves the caret.
+    /// Moves the caret, away from what was selected.
     pub(crate) fn go_to(&mut self, caret: Caret) {
         self.caret = Some(caret);
+        self.selection = None;
+    }
+
+    pub(crate) fn selection(&self) -> Option<Selection> {
+        self.selection
+    }
+
+    /// Selects these bars, the last one too, in the caret's voice, or the
+    /// caret's own; or nothing again.
+    pub(crate) fn select(&mut self, score: &Score, bars: Option<(usize, usize)>) {
+        let Some(caret) = self.caret.filter(|_| self.selection.is_none()) else {
+            self.selection = None;
+            return;
+        };
+        let (first, last) = bars.unwrap_or((caret.bar, caret.bar));
+        let end = caret.to_bar(score, last);
+        let beats = end.voice_in(score).map_or(0, |v| v.beats.len());
+        self.selection = Some(Selection::Beats {
+            track: caret.track,
+            staff: caret.staff,
+            voice: caret.voice,
+            from: (first, 0),
+            to: (last, beats.saturating_sub(1)),
+        });
+    }
+
+    /// Moves an end of the selection, the first or the last, to a beat, but not
+    /// past the other. Whether it moved.
+    pub(crate) fn drag(&mut self, first: bool, beat: (usize, usize)) -> bool {
+        let Some(Selection::Beats { from, to, .. }) = &mut self.selection else {
+            return false;
+        };
+        let (end, beat) = if first {
+            (from, beat.min(*to))
+        } else {
+            let beat = beat.max(*from);
+            (to, beat)
+        };
+        std::mem::replace(end, beat) != beat
+    }
+
+    /// Whether there is anything to copy.
+    pub(crate) fn can_copy(&self, score: &Score) -> bool {
+        self.copied(score).is_some()
+    }
+
+    pub(crate) fn can_paste(&self) -> bool {
+        self.clip.is_some()
+    }
+
+    fn copied(&self, score: &Score) -> Option<Clip> {
+        oxiguitar_edit::copy(score, self.caret?, self.selection)
+    }
+
+    /// Copies what is selected, or the caret's beat.
+    pub(crate) fn copy(&mut self, score: &Score) {
+        if let Some(clip) = self.copied(score) {
+            self.clip = Some(Arc::new(clip));
+        }
+    }
+
+    /// Copies it and takes it out.
+    pub(crate) fn cut(&mut self, score: &mut Score) -> bool {
+        self.copy(score);
+        self.apply_to_all(score, Command::Cut)
+    }
+
+    /// Puts what was copied over what is there, from the selection's start on
+    /// or else from the caret's beat.
+    pub(crate) fn paste(&mut self, score: &mut Score) -> bool {
+        let Some(clip) = self.clip.clone() else {
+            return false;
+        };
+        if let (Some(Selection::Beats { from, .. }), Some(caret)) = (self.selection, self.caret) {
+            self.caret = Some(Caret {
+                bar: from.0,
+                beat: from.1,
+                ..caret
+            });
+        }
+        self.apply(score, Command::Paste(Paste { clip }))
+    }
+
+    /// Makes rests of what is selected, or of the caret's beat.
+    pub(crate) fn rest(&mut self, score: &mut Score) -> bool {
+        match self.selection {
+            Some(_) => self.apply_to_all(score, Command::ClearBeats),
+            None => self.apply(score, Command::Rest),
+        }
     }
 
     /// The pencil works on a track that is on the page: the caret goes to the
@@ -59,7 +163,7 @@ impl Editor {
         if let (Some(caret), Some(&first)) = (self.caret, tracks.first())
             && !tracks.contains(&caret.track)
         {
-            self.caret = Some(caret.to_staff(score, first, 0));
+            self.go_to(caret.to_staff(score, first, 0));
         }
     }
 
@@ -90,7 +194,7 @@ impl Editor {
             return false;
         };
         let next = caret.next_beat(score);
-        self.caret = Some(next);
+        self.go_to(next);
         let empty = caret.voice_in(score).is_none_or(|v| v.beats.is_empty());
         next == caret && !empty && self.apply(score, Command::AppendBar)
     }
@@ -106,16 +210,31 @@ impl Editor {
 
     /// Deletes what [`deletes`] says.
     pub(crate) fn delete(&mut self, score: &mut Score) -> bool {
+        if self.selection.is_some() {
+            return self.apply_to_all(score, Command::DeleteBeats);
+        }
         match self.caret.and_then(|c| deletes(score, c)) {
             Some(command) => self.apply(score, command),
             None => false,
         }
     }
 
-    /// Makes a change at the caret. Whether there was anything to change.
+    /// Makes a change at the caret, and leaves what was selected. Whether there
+    /// was anything to change.
     pub(crate) fn apply(&mut self, score: &mut Score, command: Command) -> bool {
-        let edited = (self.caret)
-            .and_then(|c| oxiguitar_edit::apply(score, &mut self.history, c, None, command));
+        self.selection = None;
+        self.apply_to_all(score, command)
+    }
+
+    /// Makes a change to all that is selected, which stays so while it is
+    /// there, or else at the caret. Whether there was anything to change.
+    pub(crate) fn apply_to_all(&mut self, score: &mut Score, command: Command) -> bool {
+        let gone = matches!(command, Command::Cut | Command::DeleteBeats);
+        let edited = (self.caret).and_then(|c| {
+            oxiguitar_edit::apply(score, &mut self.history, c, self.selection, command)
+        });
+        self.selection = self.selection.filter(|_| !gone);
+        self.check_selection(score);
         if let Some(edited) = &edited {
             self.caret = Some(edited.caret);
         }
@@ -147,6 +266,29 @@ impl Editor {
     /// The caret's beat or bar may be gone.
     fn settle(&mut self, score: &Score) {
         self.caret = self.caret.and_then(|c| c.clamp(score));
+        self.check_selection(score);
+    }
+
+    /// Lets go of a selection whose beats are no longer there.
+    fn check_selection(&mut self, score: &Score) {
+        let there = |s: &Selection| {
+            let Selection::Beats {
+                track,
+                staff,
+                voice,
+                from,
+                to,
+            } = *s
+            else {
+                return false;
+            };
+            [from, to].into_iter().all(|(bar, beat)| {
+                (score.tracks.get(track))
+                    .and_then(|t| t.staves.get(staff)?.bars.get(bar)?.voices.get(voice))
+                    .is_some_and(|v| beat < v.beats.len().max(1))
+            })
+        };
+        self.selection = self.selection.filter(there);
     }
 }
 
@@ -347,6 +489,49 @@ pub(crate) fn caret_at(
         .filter(|n| n.0 <= nearest + TOGETHER)
         .min_by_key(|(_, on, caret)| (!on, caret.voice))
         .map(|(_, _, caret)| caret)
+}
+
+/// The beat that an end of the selection, dragged to a point of a sheet, is
+/// beside: the first one after it, or the last one before it, of the selected
+/// voice.
+pub(crate) fn beat_beside(
+    hits: &Hits,
+    selection: Selection,
+    first: bool,
+    (sheet, x, y): (usize, f32, f32),
+) -> Option<(usize, usize)> {
+    let Selection::Beats {
+        track,
+        staff,
+        voice,
+        ..
+    } = selection
+    else {
+        return None;
+    };
+    let away = |l: &oxiguitar_layout::SystemHits| (l.top - y).max(y - l.bottom).max(0.0);
+    let line = (hits.systems.iter())
+        .filter(|l| l.sheet == sheet)
+        .min_by(|a, b| away(a).total_cmp(&away(b)))?;
+    let bars = &(line.staves.iter())
+        .find(|s| (s.track, s.staff) == (track, staff))?
+        .bars;
+    // On a bar line it is the bar inside. Beside the music it is the line's
+    // first or its last.
+    let inside = if first { x + 1.0 } else { x - 1.0 };
+    let bar = (bars.iter())
+        .find(|b| inside < b.end)
+        .or_else(|| bars.last())?;
+    let beats = || bar.beats.iter().filter(|b| b.voice == voice);
+    // A beat's end is where the next one is.
+    let beat = if first {
+        beats()
+            .find(|b| b.x >= inside)
+            .or_else(|| beats().next_back())
+    } else {
+        beats().rfind(|b| b.x < inside).or_else(|| beats().next())
+    };
+    Some((bar.bar, beat.map_or(0, |b| b.beat)))
 }
 
 /// Where the caret is drawn.

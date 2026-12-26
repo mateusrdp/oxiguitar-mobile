@@ -10,7 +10,7 @@ use oxiguitar_edit::onsets;
 use oxiguitar_model::Score;
 use oxiguitar_play::TrackMix;
 
-use slint::{ModelRc, VecModel};
+use slint::{Model, ModelRc, VecModel};
 
 use super::{
     AppWindow, Shared, State, ask_tiles, editing, keep_awake, note_place, on_window, still,
@@ -145,6 +145,10 @@ fn going(state: &Shared, ui: &AppWindow) {
 fn show_going(s: &mut State, ui: &AppWindow) {
     ui.set_playing(s.player.plays());
     ui.set_scrolling(s.player.scrolls());
+    if s.editor.is_on() {
+        // What is selected gives way to the loop, and comes back.
+        show_controls(s, ui);
+    }
     keep_awake(s);
 }
 
@@ -437,8 +441,15 @@ pub(super) fn show_controls(s: &State, ui: &AppWindow) {
     ui.set_count_in(s.player.count_in());
     ui.set_metronome(s.player.metronome());
     ui.set_speed(i32::try_from(s.player.speed()).unwrap_or(100));
-    let stretches = s.player.looped().map_or(Vec::new(), |l| stretches(s, l));
-    ui.set_loop(ModelRc::new(VecModel::from(stretches)));
+    let stretches = if s.editor.is_on() && !s.player.goes() {
+        editing::selected(s)
+    } else {
+        s.player.looped().map_or(Vec::new(), |l| stretches(s, l))
+    };
+    // The same again would be another picture on an eInk screen.
+    if !ui.get_loop().iter().eq(stretches.iter().cloned()) {
+        ui.set_loop(ModelRc::new(VecModel::from(stretches)));
+    }
 }
 
 /// Where the bars `first` to `last` are, a stretch for each line of music.

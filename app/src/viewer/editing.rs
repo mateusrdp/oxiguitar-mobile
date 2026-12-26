@@ -14,7 +14,7 @@ use super::{AppWindow, Shared, State, lay_out, playing, still};
 use crate::cursor::MARGIN;
 use crate::editor::{self, Editor};
 use crate::player::At;
-use crate::ui::{Caret, Marks, Tool};
+use crate::ui::{Caret, Marks, Stretch, Tool};
 
 /// Takes the pencil up, where the player is if that is in sight, else at the
 /// top of the view; or puts it down.
@@ -43,6 +43,7 @@ pub(super) fn switch(state: &Shared, ui: &AppWindow) {
         }
         show(&s, ui);
         playing::show_cursor(&s, ui);
+        playing::show_controls(&s, ui);
     }
     follow(state, ui);
 }
@@ -66,6 +67,7 @@ pub(super) fn tapped(state: &Shared, ui: &AppWindow, x: f32, y: f32) {
         s.editor.go_to(caret);
         show(&s, ui);
         playing::show_cursor(&s, ui);
+        playing::show_controls(&s, ui);
     }
     drop(s);
     follow(state, ui);
@@ -99,6 +101,10 @@ pub(super) fn change(
         }
         show(&s, ui);
         playing::show_cursor(&s, ui);
+        if !changed {
+            // It may have let go of a selection.
+            playing::show_controls(&s, ui);
+        }
         changed
     };
     if changed {
@@ -129,20 +135,99 @@ pub(super) fn write(state: &Shared, ui: &AppWindow, key: u8) {
 
 /// A tool was pressed.
 pub(super) fn use_tool(state: &Shared, ui: &AppWindow, tool: Tool) {
-    let command = |command| change(state, ui, |editor, score| editor.apply(score, command));
+    let command = |command| {
+        change(state, ui, |editor, score| {
+            editor.apply_to_all(score, command)
+        })
+    };
     match tool {
         Tool::Left => go(state, ui, |score, caret| caret.prev_beat(score)),
         Tool::Up => go(state, ui, |_, caret| caret.string_up()),
         Tool::Down => go(state, ui, |score, caret| caret.string_down(score)),
         Tool::Right => change(state, ui, Editor::next),
-        Tool::Rest => command(Command::Rest),
+        Tool::Rest => change(state, ui, Editor::rest),
         Tool::Tie => change(state, ui, Editor::tie),
         Tool::Longer => command(Command::Longer),
         Tool::Shorter => command(Command::Shorter),
         Tool::Dot => command(Command::Dot),
         Tool::Triplet => command(Command::Tuplet(Tuplet::TRIPLET)),
         Tool::Delete => change(state, ui, Editor::delete),
+        Tool::Select => select(state, ui),
+        Tool::Cut => change(state, ui, Editor::cut),
+        Tool::Copy => copy(state, ui),
+        Tool::Paste => change(state, ui, Editor::paste),
     }
+}
+
+/// Selects the bars of the loop, if there is one, or the caret's, for the two
+/// ends to be dragged to where they should be; or nothing again.
+fn select(state: &Shared, ui: &AppWindow) {
+    let mut s = state.borrow_mut();
+    if s.player.goes() {
+        return;
+    }
+    let looped = s.player.looped();
+    if let State {
+        editor,
+        document: Some(d),
+        ..
+    } = &mut *s
+    {
+        editor.select(&d.score, looped);
+    }
+    show(&s, ui);
+    playing::show_controls(&s, ui);
+}
+
+/// An end of the selection was dragged to a point of the page's pixels.
+pub(super) fn drag(state: &Shared, ui: &AppWindow, first: bool, x: f32, y: f32) {
+    let mut s = state.borrow_mut();
+    // It hangs from the staff's bottom corner.
+    let beat = playing::on_sheet(&s, ui, x, y - 1.0)
+        .and_then(|at| editor::beat_beside(&s.hits, s.editor.selection()?, first, at));
+    if beat.is_some_and(|beat| s.editor.drag(first, beat)) {
+        playing::show_controls(&s, ui);
+    }
+}
+
+fn copy(state: &Shared, ui: &AppWindow) {
+    let mut s = state.borrow_mut();
+    if let State {
+        editor,
+        document: Some(d),
+        ..
+    } = &mut *s
+    {
+        editor.copy(&d.score);
+    }
+    show(&s, ui);
+}
+
+/// Where the selected beats are, a stretch for each line of music.
+pub(super) fn selected(s: &State) -> Vec<Stretch> {
+    let px = s.px(s.size.0);
+    let mut lines: Vec<Stretch> = Vec::new();
+    let score = s.document.as_ref().map(|d| &d.score);
+    for span in (s.editor.selection().zip(score)).map_or(Vec::new(), |(s, score)| s.spans(score)) {
+        let at = span.at;
+        let Some((sheet, r)) = s.hits.span(at.track, at.staff, at.bar, span.beats) else {
+            continue;
+        };
+        let Some(sheet) = s.sheets.rects.get(sheet) else {
+            continue;
+        };
+        let bar = Stretch {
+            x: (sheet.x + r.x) * px,
+            y: (sheet.y + r.y) * px,
+            width: r.width * px,
+            height: r.height * px,
+        };
+        match lines.last_mut().filter(|line| line.y == bar.y) {
+            Some(line) => line.width = bar.x + bar.width - line.x,
+            None => lines.push(bar),
+        }
+    }
+    lines
 }
 
 /// Moves the caret.
@@ -163,6 +248,7 @@ fn go(
         s.editor.go_to(to);
         show(&s, ui);
         playing::show_cursor(&s, ui);
+        playing::show_controls(&s, ui);
     }
     follow(state, ui);
 }
@@ -190,7 +276,10 @@ pub(super) fn show(s: &State, ui: &AppWindow) {
         dot: marks.dot,
         triplet: marks.triplet,
     });
-    ui.set_can_delete(at.is_some_and(|(c, score)| editor::deletes(score, c).is_some()));
+    let selected = s.editor.selection().is_some();
+    ui.set_can_delete(at.is_some_and(|(c, score)| selected || editor::deletes(score, c).is_some()));
+    ui.set_can_copy(at.is_some_and(|(_, score)| s.editor.can_copy(score)));
+    ui.set_can_paste(s.editor.can_paste());
     ui.set_can_undo(s.editor.can_undo());
     ui.set_can_redo(s.editor.can_redo());
 }
@@ -867,14 +956,16 @@ mod tests {
                 } else {
                     assert_eq!(seen(), TOOLS.len(), "at {width} x {height}");
                     // Every one can be hit: they hardly overlap.
-                    let mut places: Vec<f32> = (TOOLS.iter())
+                    let mut places: Vec<(i32, i32)> = (TOOLS.iter())
                         .map(|t| {
                             let mut found = ElementHandle::find_by_accessible_label(&app.ui, t);
-                            found.next().unwrap().absolute_position().x
+                            let place = found.next().unwrap().absolute_position();
+                            (place.y.round() as i32, place.x.round() as i32)
                         })
                         .collect();
-                    places.sort_by(f32::total_cmp);
-                    assert!(places.windows(2).all(|p| p[1] - p[0] >= 55.9), "{places:?}");
+                    places.sort_unstable();
+                    let apart = |p: &[(i32, i32)]| p[1].0 - p[0].0 >= 60 || p[1].1 - p[0].1 >= 55;
+                    assert!(places.windows(2).all(apart), "{places:?}");
                 }
             }
         });
@@ -892,7 +983,209 @@ mod tests {
         "Shorter",
         "Dot",
         "Triplet",
+        "Select",
+        "Cut",
+        "Copy",
+        "Paste",
     ];
+
+    /// Which beats are selected.
+    fn selected_beats() -> Option<((usize, usize), (usize, usize))> {
+        let (state, _) = here().unwrap();
+        let selection = state.borrow().editor.selection();
+        match selection {
+            Some(oxiguitar_edit::Selection::Beats { from, to, .. }) => Some((from, to)),
+            _ => None,
+        }
+    }
+
+    /// Drags an end of the selection to just beside a beat, as a finger does.
+    fn drag_to(app: &App, first: bool, bar: usize, beat: usize) {
+        tapless(bar, beat, |x, y| {
+            let x = if first { x - 4.0 } else { x + 4.0 };
+            app.ui.invoke_move_loop(first, x, y);
+        });
+    }
+
+    /// Where a beat's column is at the staff's bottom, in the page's pixels.
+    fn tapless(bar: usize, beat: usize, then: impl Fn(f32, f32)) {
+        let point = {
+            let (state, _) = here().unwrap();
+            let s = state.borrow();
+            let caret = oxiguitar_edit::Caret {
+                bar,
+                beat,
+                ..s.editor.caret().unwrap()
+            };
+            let found = editor::found(&s.hits, caret).unwrap();
+            let px = s.px(s.size.0);
+            let sheet = s.sheets.rects[found.sheet];
+            (
+                (sheet.x + found.column.x + found.column.width / 2.0) * px,
+                (sheet.y + found.column.bottom()) * px,
+            )
+        };
+        then(point.0, point.1);
+    }
+
+    #[test]
+    fn beats_are_selected_with_two_ends_to_drag() {
+        on_window_thread(|| {
+            for ink in [0, 2] {
+                let app = App::sized(&folder("select"), 1024, 1366);
+                app.open("song.gp");
+                (0..ink).for_each(|_| app.ui.invoke_switch_ink());
+                app.until("the song is drawn", is_drawn);
+                app.press("Edit");
+                app.until("the tools are there", is_drawn);
+                tap(&app, 2, 1, 1);
+                app.press("Select");
+                assert_eq!(selected_beats(), Some(((2, 0), (2, 3))), "its bar");
+                assert_eq!(app.ui.get_loop().row_count(), 1);
+                // Touched but not moved, an end stays.
+                for first in [true, false] {
+                    let line = app.ui.get_loop().row_data(0).unwrap();
+                    let x = if first { line.x } else { line.x + line.width };
+                    app.ui.invoke_move_loop(first, x, line.y + line.height);
+                    assert_eq!(selected_beats(), Some(((2, 0), (2, 3))));
+                }
+                drag_to(&app, true, 1, 2);
+                drag_to(&app, false, 2, 0);
+                assert_eq!(selected_beats(), Some(((1, 2), (2, 0))));
+                // Neither goes past the other.
+                drag_to(&app, false, 0, 1);
+                assert_eq!(selected_beats(), Some(((1, 2), (1, 2))));
+                drag_to(&app, false, 30, 3);
+                assert_eq!(selected_beats(), Some(((1, 2), (30, 3))));
+                assert!(app.ui.get_loop().row_count() > 4, "a stretch for each line");
+                assert!(!app.ui.get_can_undo());
+
+                // It gives way to the song that plays, and a tap ends it.
+                app.ui.invoke_play();
+                assert_eq!(app.ui.get_loop().row_count(), 0);
+                app.ui.invoke_play();
+                assert!(app.ui.get_loop().row_count() > 4);
+                tap(&app, 3, 0, 1);
+                assert_eq!((selected_beats(), app.ui.get_loop().row_count()), (None, 0));
+
+                // Where there is a loop it starts as that, and leaves it.
+                app.press("Edit");
+                app.ui.invoke_switch_loop();
+                let looped = app.ui.get_loop();
+                app.press("Edit");
+                assert_eq!(app.ui.get_loop().row_count(), 0);
+                app.press("Select");
+                let (from, to) = selected_beats().unwrap();
+                assert!(from == (0, 0) && to.0 > 2 && to.1 == 3, "{to:?}");
+                app.press("Select");
+                assert_eq!(selected_beats(), None);
+                app.press("Edit");
+                assert!(app.ui.get_loop().iter().eq(looped.iter()));
+            }
+        });
+    }
+
+    #[test]
+    fn a_tool_goes_for_all_that_is_selected() {
+        use oxiguitar_model::NoteValue::{Eighth, Quarter};
+        on_window_thread(|| {
+            let app = App::sized(&folder("for-all"), 1280, 800);
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            app.until("the tools are there", is_drawn);
+            tap(&app, 1, 0, 1);
+            app.press("Select");
+            drag_to(&app, false, 1, 1);
+            app.press("Shorter");
+            app.press("Dot");
+            let lengths = |bar| [0, 1, 2, 3].map(|b| (length(bar, b).0, length(bar, b).1));
+            let there = [(Eighth, 1), (Eighth, 1), (Quarter, 0), (Quarter, 0)];
+            assert_eq!(lengths(1), there);
+            assert_eq!(
+                selected_beats(),
+                Some(((1, 0), (1, 1))),
+                "for the next tool"
+            );
+            app.press("Rest");
+            assert_eq!([0, 1, 2].map(|b| length(1, b).3), [true, true, false]);
+            assert_eq!(lengths(1), there);
+            app.press("Delete");
+            let beats = || score().tracks[0].staves[0].bars[1].voices[0].beats.len();
+            assert_eq!((beats(), selected_beats()), (2, None));
+            for _ in 0..4 {
+                app.press("Undo");
+            }
+            assert_eq!((beats(), lengths(1)), (4, [(Quarter, 0); 4]));
+        });
+    }
+
+    #[test]
+    fn cut_copy_and_paste_beats() {
+        on_window_thread(|| {
+            let app = App::sized(&folder("clipboard"), 1024, 1366);
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            app.until("the tools are there", is_drawn);
+            assert!(!app.ui.get_can_paste() && app.ui.get_can_copy());
+            for (beat, fret) in [(0, "Write 5"), (1, "Write 7")] {
+                tap(&app, 1, beat, 1);
+                app.press(fret);
+            }
+            // The caret's beat alone.
+            app.press("Copy");
+            assert!(app.ui.get_can_paste());
+            tap(&app, 2, 3, 1);
+            app.press("Paste");
+            assert_eq!((notes(2, 2), notes(2, 3)), (vec![(1, 3)], vec![(1, 7)]));
+
+            tap(&app, 1, 0, 1);
+            app.press("Select");
+            drag_to(&app, false, 1, 1);
+            app.press("Copy");
+            assert!(selected_beats().is_some());
+            // Over the bar line, in the place of what was there.
+            app.until("the page is drawn", is_drawn);
+            tap(&app, 3, 3, 1);
+            app.press("Paste");
+            assert_eq!((notes(3, 2), notes(3, 3)), (vec![(1, 3)], vec![(1, 5)]));
+            assert_eq!((notes(4, 0), notes(4, 1)), (vec![(1, 7)], vec![(1, 3)]));
+            app.until("the page is drawn", is_drawn);
+            tap(&app, 1, 1, 1);
+            app.press("Select");
+            app.press("Cut");
+            assert_eq!(selected_beats(), None);
+            let bar = score().tracks[0].staves[0].bars[1].clone();
+            assert!(bar.voices[0].beats.is_empty());
+            assert!(!app.ui.get_can_copy(), "nothing is left there");
+            app.press("Paste");
+            assert_eq!(
+                (notes(1, 0), notes(1, 1), notes(1, 3)),
+                (vec![(1, 5)], vec![(1, 7)], vec![(1, 3)])
+            );
+            score().check_structure().unwrap();
+        });
+    }
+
+    #[test]
+    fn what_was_copied_can_be_pasted_into_another_song() {
+        on_window_thread(|| {
+            let app = App::sized(&folder("another"), 1024, 1366);
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            app.press("Write 9");
+            app.press("Copy");
+            app.open("other.gp");
+            assert!(!app.ui.get_editing() && !app.ui.get_can_undo());
+            app.until("the other one is drawn", is_drawn);
+            app.press("Edit");
+            tap(&app, 1, 1, 1);
+            app.press("Paste");
+            assert_eq!(notes(1, 1), [(1, 9)]);
+        });
+    }
 
     #[test]
     fn what_is_edited_stays_in_sight() {

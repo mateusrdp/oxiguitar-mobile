@@ -65,7 +65,8 @@ export component IconButton inherits Rectangle {
     border-radius: 8px;
     // `still` first: then a touch changes nothing that is drawn.
     background: !Look.still && touch.pressed ? Look.pressed : transparent;
-    opacity: root.enabled ? 1 : 0.35;
+    // Pale is hardly there on an eInk screen, where the icon is thinner instead.
+    opacity: root.enabled || Look.still ? 1 : 0.35;
 
     if Look.still && root.on: Rectangle {
         x: (parent.width - self.width) / 2;
@@ -84,6 +85,7 @@ export component IconButton inherits Rectangle {
         commands: root.icon;
         stroke: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
         fill: root.filled ? self.stroke : transparent;
+        stroke-width: root.enabled || !Look.still ? 2px : 0.8px;
     }
 
     touch := TouchArea { enabled: root.enabled; }
@@ -239,7 +241,7 @@ export component Key inherits Rectangle {
     height: Look.touch;
     border-radius: 8px;
     background: !Look.still && touch.pressed ? Look.pressed : transparent;
-    opacity: root.enabled ? 1 : 0.35;
+    opacity: root.enabled || Look.still ? 1 : 0.35;
 
     if Look.still && root.on: Rectangle {
         width: 40px;

@@ -54,7 +54,7 @@ export struct Caret {
 }
 
 // What the pencil does besides writing notes.
-export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, delete }
+export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, delete, select, cut, copy, paste }
 
 // What the caret's note and beat are.
 export struct Marks {
@@ -124,7 +124,8 @@ export component AppWindow inherits Window {
     // Whether the page goes on by itself, without a sound.
     in property <bool> scrolling;
     in property <Cursor> cursor;
-    // The bars played over and over, a stretch for each line of music.
+    // The bars played over and over, a stretch for each line of music; with the
+    // pencil, what is selected.
     in property <[Stretch]> loop;
     in property <bool> count-in;
     in property <bool> metronome;
@@ -142,6 +143,8 @@ export component AppWindow inherits Window {
     in property <int> key-here: -1;
     in property <Marks> marks;
     in property <bool> can-delete;
+    in property <bool> can-copy;
+    in property <bool> can-paste;
     // Whether what is above the bar for editing is there. A phone has room for
     // the frets alone, and opens the other tools when they are asked for.
     in-out property <bool> tools: true;
@@ -208,6 +211,14 @@ export component AppWindow inherits Window {
 
     // Whether only the line of music is told, not the beat.
     property <bool> by-line: Look.still && (root.playing || root.scrolling);
+
+    // What the buttons of the pencil's tools show.
+    pure function lit(tool: Tool) -> bool {
+        tool == Tool.rest ? root.marks.rest : tool == Tool.tie ? root.marks.tie : tool == Tool.dot ? root.marks.dot : tool == Tool.triplet ? root.marks.triplet : tool == Tool.select && root.loop.length > 0
+    }
+    pure function able(tool: Tool) -> bool {
+        root.edits && (tool == Tool.cut || tool == Tool.copy ? root.can-copy : tool != Tool.paste || root.can-paste)
+    }
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
     // right of a wide one, whose height is worth more.
@@ -510,6 +521,20 @@ export component AppWindow inherits Window {
                 enabled: root.edits && root.can-redo;
                 clicked => { root.redo(); }
             }
+            for tool[i] in root.editing && root.large ? [
+                { tool: Tool.select, icon: Icons.select, label: "Select" },
+                { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
+                { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
+                { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
+            ] : []: IconButton {
+                x: bar.start-x + (root.pencil-at + 3 + i) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 3 + i) * bar.step-y;
+                icon: tool.icon;
+                label: tool.label;
+                enabled: root.able(tool.tool);
+                on: root.lit(tool.tool);
+                clicked => { root.use-tool(tool.tool); }
+            }
             if !root.editing && !root.screen-in: IconButton {
                 x: bar.start-x + root.screen-at * bar.step-x;
                 y: bar.start-y + root.screen-at * bar.step-y;
@@ -610,7 +635,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 wide: root.wide;
                 spread: true;
-                count: 10;
+                count: root.large ? 10 : 14;
 
                 for tool[i] in [
                     { tool: Tool.left, icon: Icons.left, label: "Beat before" },
@@ -630,8 +655,25 @@ export component AppWindow inherits Window {
                     step: box.step;
                     icon: tool.icon;
                     label: tool.label;
-                    enabled: root.edits;
-                    on: tool.tool == Tool.rest ? root.marks.rest : tool.tool == Tool.tie ? root.marks.tie : tool.tool == Tool.dot ? root.marks.dot : tool.tool == Tool.triplet && root.marks.triplet;
+                    enabled: root.able(tool.tool);
+                    on: root.lit(tool.tool);
+                    clicked => { root.use-tool(tool.tool); }
+                }
+                // Those a tablet has in its bar.
+                for tool[i] in root.large ? [] : [
+                    { tool: Tool.select, icon: Icons.select, label: "Select" },
+                    { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
+                    { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
+                    { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
+                ]: StripButton {
+                    wide: root.wide;
+                    index: 10 + i;
+                    start: box.start;
+                    step: box.step;
+                    icon: tool.icon;
+                    label: tool.label;
+                    enabled: root.able(tool.tool);
+                    on: root.lit(tool.tool);
                     clicked => { root.use-tool(tool.tool); }
                 }
             }
