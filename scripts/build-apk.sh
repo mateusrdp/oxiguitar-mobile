@@ -31,7 +31,7 @@ trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/assets" "$stage/lib/$abi" "$stage/classes" "$(dirname "$out")"
 python3 scripts/pack-plugins.py --target "$target" --out "$stage/assets/plugins"
 # The sound set, a file of its own beside its licence.
-cp -r assets/soundfonts "$stage/assets/"
+cp -R assets/soundfonts "$stage/assets/"
 (cd "$stage/assets" && sha256sum plugins/* soundfonts/* | sha256sum) > "$stage/digest"
 mv "$stage/digest" "$stage/assets/"
 
@@ -43,14 +43,12 @@ javac --release 11 -encoding UTF-8 -Xlint:all,-options -Werror -cp "$platform/an
 find "$stage/classes" -name '*.class' -exec \
     "$tools/d8" --release --min-api 26 --lib "$platform/android.jar" --output "$stage" {} +
 
-# Android's own number only has to rise with every release: 1.2.3 is 1002003.
 version="$(cargo pkgid -p oxiguitar-android)"
 version="${version##*[#@]}"
-IFS=. read -r major minor patch <<< "${version%%-*}"
-code=$((major * 1000000 + minor * 1000 + patch))
+code="$(python3 scripts/version_code.py "$version")"
 "$tools/aapt2" compile --dir android/res -o "$stage/res.zip"
 "$tools/aapt2" link -o "$stage/app.apk" -I "$platform/android.jar" --manifest android/AndroidManifest.xml \
-    --version-name "$version" --version-code "$((code > 0 ? code : 1))" -A "$stage/assets" "$stage/res.zip"
+    --version-name "$version" --version-code "$code" -A "$stage/assets" "$stage/res.zip"
 (cd "$stage" && zip -q app.apk classes.dex && zip -q -0 -r app.apk lib)
 "$tools/zipalign" -f -P 16 4 "$stage/app.apk" "$out"
 key="$PWD/target/debug.keystore"

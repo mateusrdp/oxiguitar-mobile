@@ -157,43 +157,28 @@ jobs:
           command: check
           arguments: --all-features
 
+  scripts:
+    name: Release scripts
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+      - run: shellcheck scripts/*.sh
+      # With the runner's own Android tools, on APKs of a few lines and keys
+      # made for the test.
+      - run: python3 tests/test_release.py
+
   apk:
     name: APK (${{ matrix.abi }})
     needs: rust
     if: needs.rust.outputs.present == 'true'
-    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        include:
-          # Phones and tablets, and the emulators below.
-          - { abi: arm64-v8a, target: aarch64-linux-android }
-          - { abi: x86_64, target: x86_64-linux-android }
-    steps:
-      - uses: actions/checkout@v5
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ env.MSRV }}
-          targets: ${{ matrix.target }}
-          components: clippy
-      - uses: Swatinem/rust-cache@v2
-        with:
-          key: apk-${{ matrix.abi }}
-      # The only place that sees android/'s code: elsewhere it is empty.
-      - name: Clippy for Android
-        if: matrix.abi == 'arm64-v8a'
-        run: cargo clippy --locked --target ${{ matrix.target }} -p oxiguitar-android -- -D warnings
-      # Signed with a debug key made in the run, never a real one.
-      - name: Build
-        run: |
-          export ANDROID_NDK_HOME="${ANDROID_NDK_LATEST_HOME:-$ANDROID_NDK_HOME}"
-          scripts/build-apk.sh ${{ matrix.abi }} "dist/oxiguitar-debug-${{ matrix.abi }}.apk"
-      - uses: actions/upload-artifact@v7
-        with:
-          name: oxiguitar-debug-${{ matrix.abi }}
-          path: dist/*.apk
-          retention-days: 14
-          if-no-files-found: error
+        # Phones and tablets, and the emulators below.
+        abi: [arm64-v8a, x86_64]
+    uses: ./.github/workflows/apk.yml
+    with:
+      abi: ${{ matrix.abi }}
 
   emulator:
     name: Android ${{ matrix.version }}
@@ -210,8 +195,8 @@ jobs:
           - { version: 8, image: "android-26;google_apis" }
           - { version: 16, image: "android-36;google_apis_ps16k" }
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/download-artifact@v7
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           name: oxiguitar-debug-x86_64
       - name: KVM and the emulator
@@ -249,7 +234,7 @@ jobs:
   ci-success:
     name: ci-success
     if: always()
-    needs: [rust, fmt, lint, test, deny, apk, emulator]
+    needs: [rust, fmt, lint, test, deny, scripts, apk, emulator]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed
