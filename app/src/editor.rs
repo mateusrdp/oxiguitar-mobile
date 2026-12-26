@@ -4,9 +4,9 @@
 //! Editing the open song, without the window: the caret, and every change with
 //! its undo. The commands themselves are the core's (`oxiguitar-edit`).
 
-use oxiguitar_edit::{Caret, History, VOICES, onsets};
+use oxiguitar_edit::{Caret, Command, History, VOICES, onsets};
 use oxiguitar_layout::Hits;
-use oxiguitar_model::Score;
+use oxiguitar_model::{Bar, Beat, MasterBar, NotePlace, Pitch, Score, Staff, Track, Voice, drums};
 
 use crate::player::At;
 
@@ -61,9 +61,27 @@ impl Editor {
         }
     }
 
+    /// Writes the note of a key of the strip ([`keys`]) at the caret, which
+    /// stays there: the next one may be of the same chord.
+    pub(crate) fn write(&mut self, score: &mut Score, key: u8) -> bool {
+        let Some(caret) = &mut self.caret else {
+            return false;
+        };
+        let command = if is_drums(score, *caret) {
+            // Each element has a line of its own.
+            caret.string = drums::element(Pitch(key)).line;
+            Command::Drum(key)
+        } else {
+            Command::Fret {
+                fret: key,
+                again: false,
+            }
+        };
+        self.apply(score, command)
+    }
+
     /// Makes a change at the caret. Whether there was anything to change.
-    #[cfg(test)]
-    pub(crate) fn apply(&mut self, score: &mut Score, command: oxiguitar_edit::Command) -> bool {
+    pub(crate) fn apply(&mut self, score: &mut Score, command: Command) -> bool {
         let edited = (self.caret)
             .and_then(|c| oxiguitar_edit::apply(score, &mut self.history, c, None, command));
         if let Some(edited) = &edited {
@@ -98,6 +116,106 @@ impl Editor {
     fn settle(&mut self, score: &Score) {
         self.caret = self.caret.and_then(|c| c.clamp(score));
     }
+}
+
+fn is_drums(score: &Score, caret: Caret) -> bool {
+    (score.tracks.get(caret.track)).is_some_and(|t| t.instrument.percussion)
+}
+
+/// What the strip offers at the caret, in order: a string's frets, or on a drum
+/// track the numbers of the kit's elements, as drum tablature has them, the
+/// usual ones first. Nothing on a staff without strings.
+pub(crate) fn keys(score: &Score, caret: Caret) -> Vec<u8> {
+    /// From the bass drum to the ride cymbal.
+    const USUAL: std::ops::RangeInclusive<u8> = 35..=59;
+    if is_drums(score, caret) {
+        let others = drums::KEYS.filter(|k| !USUAL.contains(k));
+        return USUAL.chain(others).collect();
+    }
+    let staff = (score.tracks.get(caret.track)).and_then(|t| t.staves.get(caret.staff));
+    match staff.filter(|s| s.string_count() > 0) {
+        Some(staff) => (0..=staff.fret_count).collect(),
+        None => Vec::new(),
+    }
+}
+
+fn beat_at(score: &Score, caret: Caret) -> Option<&Beat> {
+    caret.voice_in(score)?.beats.get(caret.beat)
+}
+
+/// Which of the strip's keys the note on the caret's string is, if there is
+/// one.
+pub(crate) fn key_here(score: &Score, caret: Caret) -> Option<u8> {
+    let notes = &beat_at(score, caret)?.notes;
+    notes.iter().find_map(|n| match n.place {
+        NotePlace::Fretted { string, fret } => (string == caret.string).then_some(fret),
+        NotePlace::Pitched(key) => {
+            (is_drums(score, caret) && drums::element(key).line == caret.string).then_some(key.0)
+        }
+    })
+}
+
+/// The caret's beat alone, in a score of one bar with the song's instruments,
+/// and how long it lasts in seconds. Nothing for a rest. So a long song is
+/// heard as soon as a short one.
+pub(crate) fn beat_alone(score: &Score, caret: Caret) -> Option<(Score, f64)> {
+    /// A long note is known long before it ends.
+    const LONGEST: f64 = 2.0;
+    let beat = beat_at(score, caret).filter(|b| !b.notes.is_empty())?;
+    let master = score.master_bars.get(caret.bar)?;
+    let here = caret.onset(score);
+    let changes = |bar: usize, m: &MasterBar| {
+        (m.tempo_changes.iter().rev())
+            .find(|t| bar < caret.bar || t.position <= here)
+            .map(|t| t.bpm)
+    };
+    let tempo = (score.master_bars[..=caret.bar].iter().enumerate().rev())
+        .find_map(|(bar, m)| changes(bar, m))
+        .unwrap_or(score.initial_tempo);
+    let mut beat = beat.clone();
+    beat.chord = None;
+    // It is struck, with nothing before it that it could go on from.
+    beat.notes.iter_mut().for_each(|n| n.tie = false);
+    let length = beat.duration.length()?.to_f64() * 4.0 * 60.0 / tempo;
+    let mut beat = Some(beat);
+    let tracks = (score.tracks.iter().enumerate()).map(|(t, track)| Track {
+        name: track.name.clone(),
+        instrument: track.instrument,
+        staves: (track.staves.iter().enumerate())
+            .map(|(s, staff)| Staff {
+                tuning: staff.tuning.clone(),
+                capo: staff.capo,
+                fret_count: staff.fret_count,
+                transposition: staff.transposition,
+                bars: vec![Bar {
+                    voices: vec![Voice {
+                        beats: ((t, s) == (caret.track, caret.staff))
+                            .then(|| beat.take())
+                            .flatten()
+                            .into_iter()
+                            .collect(),
+                    }],
+                    ..Bar::default()
+                }],
+                ..Staff::default()
+            })
+            .collect(),
+        plugins: track.plugins.clone(),
+        effects: track.effects.clone(),
+        play_chords: track.play_chords,
+        played_by: track.played_by.clone(),
+        ..Track::default()
+    });
+    let alone = Score {
+        initial_tempo: tempo,
+        tracks: tracks.collect(),
+        master_bars: vec![MasterBar {
+            time_signature: master.time_signature,
+            ..MasterBar::default()
+        }],
+        ..Score::new()
+    };
+    Some((alone, length.min(LONGEST)))
 }
 
 /// Where the player is when it is at the caret.
@@ -242,5 +360,62 @@ mod tests {
         assert_eq!(at(3, 0.4), (1, 3, 1));
         assert_eq!(at(3, 5.0), (1, 3, 3));
         assert_eq!(at(9999, 0.0).1, score.bar_count() - 1);
+    }
+
+    #[test]
+    fn the_strip_offers_what_the_caret_can_take() {
+        let mut score = two_voices();
+        let caret = Caret::at_start(&score, 0).unwrap();
+        score.tracks[0].staves[0].fret_count = 22;
+        assert_eq!(keys(&score, caret), (0..=22).collect::<Vec<_>>());
+        assert_eq!(key_here(&score, caret), Some(3));
+        assert_eq!(key_here(&score, Caret { string: 2, ..caret }), None);
+        score.tracks[0].staves[0].tuning.clear();
+        assert_eq!(keys(&score, caret), [0u8; 0], "a piano");
+
+        score.tracks[1].instrument.percussion = true;
+        let caret = Caret { track: 1, ..caret };
+        let kit = keys(&score, caret);
+        assert_eq!((kit[0], kit.len()), (35, drums::KEYS.count()));
+        let mut editor = Editor::default();
+        editor.go_to(Caret { beat: 1, ..caret });
+        // The bass drum and the snare, each on its line.
+        for key in [36, 38] {
+            assert!(editor.write(&mut score, key));
+            assert_eq!(key_here(&score, editor.caret().unwrap()), Some(key));
+        }
+        let beat = beat_at(&score, editor.caret().unwrap()).unwrap();
+        assert_eq!(beat.notes.len(), 2);
+    }
+
+    #[test]
+    fn a_beat_alone_has_the_tempo_of_its_place() {
+        let mut score = two_voices();
+        let change = |position, bpm| oxiguitar_model::TempoChange {
+            position: oxiguitar_model::Ratio::new(position, 4).unwrap(),
+            bpm,
+            label: String::new(),
+            linear: false,
+        };
+        score.master_bars[1].tempo_changes = vec![change(0, 60.0), change(2, 240.0)];
+        let seconds = |bar, beat| {
+            let caret = Caret::at_start(&score, 1).unwrap();
+            let (alone, seconds) = beat_alone(&score, Caret { bar, beat, ..caret }).unwrap();
+            alone.check_structure().unwrap();
+            let notes = oxiguitar_play::Timeline::new(&alone).notes;
+            assert_eq!((notes.len(), notes[0].track, notes[0].start), (1, 1, 0.0));
+            seconds
+        };
+        assert_eq!(
+            [seconds(0, 3), seconds(1, 1), seconds(1, 2)],
+            [0.5, 1.0, 0.25]
+        );
+        assert_eq!(seconds(9, 0), 0.25);
+        // A rest is silent.
+        score.tracks[1].staves[0].bars[0].voices[0].beats[0]
+            .notes
+            .clear();
+        let caret = Caret::at_start(&score, 1).unwrap();
+        assert!(beat_alone(&score, caret).is_none());
     }
 }

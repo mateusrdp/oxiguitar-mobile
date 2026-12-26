@@ -168,6 +168,77 @@ export component Roll inherits SwipeGestureHandler {
     }
 }
 
+// Cells side by side or, beside a wide window, one below the other, that scroll
+// when there are more than fit: with the finger or, on an eInk screen, by as
+// many as are seen.
+export component Strip inherits SwipeGestureHandler {
+    in property <bool> wide;
+    in property <int> count;
+    property <length> long: root.count * Look.touch;
+    property <length> seen: root.wide ? root.height : root.width;
+
+    function turn(on: bool) {
+        // One cell stays in sight.
+        let by = max(1, floor(root.seen / Look.touch) - 1) * Look.touch * (on ? -1 : 1);
+        let to = clamp((root.wide ? flick.content-y : flick.content-x) + by, min(0px, root.seen - root.long), 0px);
+        if (root.wide) {
+            flick.content-y = to;
+        } else {
+            flick.content-x = to;
+        }
+    }
+
+    enabled: Look.still;
+    handle-swipe-left: !root.wide;
+    handle-swipe-right: !root.wide;
+    handle-swipe-up: root.wide;
+    handle-swipe-down: root.wide;
+    swiped => {
+        root.turn(root.wide ? self.current-position.y < self.pressed-position.y : self.current-position.x < self.pressed-position.x);
+    }
+
+    flick := Flickable {
+        interactive: !Look.still;
+        content-width: root.wide ? root.width : max(root.width, root.long);
+        content-height: root.wide ? max(root.height, root.long) : root.height;
+        @children
+    }
+}
+
+// A number to write: a fret, or an element of the drum kit.
+export component Key inherits Rectangle {
+    in property <int> number;
+    in property <bool> on;
+    in property <bool> enabled: true;
+    callback clicked <=> touch.clicked;
+
+    accessible-role: button;
+    accessible-label: "Write " + root.number;
+    accessible-checked: root.on;
+    accessible-action-default => { touch.clicked(); }
+
+    width: Look.touch;
+    height: Look.touch;
+    border-radius: 8px;
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
+    opacity: root.enabled ? 1 : 0.35;
+
+    if Look.still && root.on: Rectangle {
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: Look.on;
+    }
+
+    Text {
+        text: root.number;
+        font-size: Look.letters + 2px;
+        color: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
+    }
+
+    touch := TouchArea { enabled: root.enabled; }
+}
+
 // One line of a list: a name, and whether it is the chosen one. A markable one
 // can be chosen along with others, by the mark at its end.
 export component Line inherits Rectangle {

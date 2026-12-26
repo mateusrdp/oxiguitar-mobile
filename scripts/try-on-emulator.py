@@ -32,7 +32,7 @@ SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fix
 # The buttons of the bar, those the pencil puts in it, and the two rows it
 # opens, in order, and their colour and height (app/ui).
 BUTTONS = ["hide", "files", "tracks", "edit", "screen", "practice", "scroll", "play"]
-EDITING = ["hide", "files", "tracks", "edit", "undo", "redo", "scroll", "play"]
+EDITING = ["hide", "files", "tracks", "edit", "undo", "redo", "tools", "play"]
 SCREEN = ["pages", "dark", "awake", "eink"]
 PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
@@ -288,6 +288,26 @@ def editing():
     tap(read.width / 2, read.height / 2)
     moved = cursor(shot("5-edit-moved"))
     expect("a tap moves the caret", caret and moved and moved[1] > caret[1])
+    before = shot("now")
+    # The fourth of the strip, which is above the bar.
+    fret = ((3.5 * LINE) * density(), bottom - 1.5 * LINE * density())
+    tap(*fret, wait=1)
+    expect("the note that is written is heard", has_output())
+    time.sleep(1)
+    written = shot("5-edit-written")
+    # What is lit on the strip changes too: only the page counts.
+    page = (0, before.height // 8, before.width, int(bottom - 2 * LINE * density()))
+    expect("a press on the strip writes a note", ImageChops.difference(before.crop(page), written.crop(page)).getbbox())
+    # The notes ring for 2.5 s, and the output closes.
+    time.sleep(5)
+    idle = busy(3)
+    expect(f"and the app then sleeps ({idle})", idle < 10)
+    push("undo")
+    undone = shot("5-edit-undone")
+    expect("undo takes it back", not ImageChops.difference(before.crop(page), undone.crop(page)).getbbox())
+    push("tools")
+    expect("the strip can be put away", bar(shot("now"))[0] > bar(undone)[0] + LINE)
+    push("tools")
     push("edit")
     # The page may have moved, for the caret's line to be whole.
     read = shot("now")
@@ -510,6 +530,14 @@ def stands_still():
     return first is not None and first == cursor(shot("now"))
 
 
+def went_on(a, b):
+    """Whether a cursor is elsewhere in the song on the second picture."""
+    # The page turns: two lines on, the cursor can be at the same place of the
+    # screen. Android's clock, at the top, doesn't count.
+    page = (0, a.height // 15, a.width, a.height * 4 // 5)
+    return cursor(b) is not None and ImageChops.difference(a.crop(page), b.crop(page)).getbbox() is not None
+
+
 def interrupted():
     """What stops the sound, on a phone that plays."""
     expect("has the sound to itself", has_focus())
@@ -560,7 +588,7 @@ def playing():
     expect("a sound output is open", has_output())
     time.sleep(3)
     second = shot("6-playing-on")
-    expect("the cursor moves", cursor(second) not in (None, cursor(first)))
+    expect("the cursor moves", went_on(first, second))
     push("play")
     paused = shot("6-paused")
     time.sleep(1)
@@ -569,10 +597,10 @@ def playing():
     tap(second.width / 2, second.height / 2)
     moved = cursor(shot("6-moved"))
     expect("a tap moves the cursor", moved and moved[1] > second.height * 0.4)
+    there = shot("now")
     push("play")
     time.sleep(2)
-    shot("6-playing-there")
-    expect("plays on from there", cursor(shot("now")) not in (None, moved))
+    expect("plays on from there", went_on(there, shot("6-playing-there")))
     practice()
     interrupted()
     sounds()
@@ -720,9 +748,10 @@ def main():
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
-    editing()
+    # Before anything has sounded.
     scrolling()
     eink()
+    editing()
     screen()
     playing()
 

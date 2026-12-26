@@ -8,7 +8,8 @@ use std::sync::{Arc, OnceLock};
 
 use oxiguitar_host::{Core, Folders, Level, NO_DISPLAY, OpenError, Plugins};
 use oxiguitar_model::Score;
-use oxiguitar_play::{Schedule, Timeline, plugin_source};
+use oxiguitar_play::plugin_source::{self, Plan};
+use oxiguitar_play::{Route, Schedule, Timeline};
 
 use crate::kept;
 use crate::player::Times;
@@ -104,21 +105,50 @@ impl Reader {
     }
 }
 
-impl Reader {
-    /// Gets the instruments for a score ready to play, with the plugins that
-    /// play. The error is a sentence for the user.
-    pub fn prepare(&self, score: &Score) -> Result<Prepared, String> {
+/// Gets scores ready to play, with the plugins that play. An edited score
+/// keeps the instruments it had: loading a sound set takes far longer than a
+/// change does.
+pub struct Instruments {
+    plugins: Plugins,
+    /// What the instruments there are were made for, and which of them each
+    /// track plays.
+    made: Option<(Plan, Vec<Option<Route>>, usize)>,
+}
+
+impl Instruments {
+    /// None yet.
+    #[must_use]
+    pub fn new(reader: &Reader) -> Instruments {
+        Instruments {
+            plugins: reader.0.clone(),
+            made: None,
+        }
+    }
+
+    /// Gets a score ready: with new instruments when it needs others than the
+    /// one before it, or when `anew`, as for another choice of sounds. The
+    /// error is a sentence for the user.
+    pub fn prepare(&mut self, score: &Score, anew: bool) -> Result<Prepared, String> {
         let mut timeline = Timeline::new(score);
         // As the plugins that play notes their own way play them.
-        plugin_source::perform(&self.0, score, &mut timeline);
-        let plan = plugin_source::plan(&self.0, score);
-        let ready = plugin_source::prepare(&self.0, score, &plan, RATE, CAPACITY)?;
-        let schedule = Schedule::new(&timeline, &ready.routes, ready.count);
+        plugin_source::perform(&self.plugins, score, &mut timeline);
+        let plan = plugin_source::plan(&self.plugins, score);
+        let made = self.made.take().filter(|made| !anew && made.0 == plan);
+        let (made, sources, silent) = match made {
+            Some(made) => (made, None, Vec::new()),
+            None => {
+                let ready = plugin_source::prepare(&self.plugins, score, &plan, RATE, CAPACITY)?;
+                let made = (plan, ready.routes, ready.count);
+                (made, Some(ready.sources), ready.silent)
+            }
+        };
+        let schedule = Schedule::new(&timeline, &made.1, made.2);
+        self.made = Some(made);
         Ok(Prepared {
-            sources: ready.sources,
+            sources,
             timeline,
             schedule,
-            silent: ready.silent,
+            silent,
         })
     }
 }

@@ -11,11 +11,11 @@
 //! them ready again. (As the desktop's sound.rs, which it follows.)
 
 use std::any::Any;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use oxiguitar_model::Score;
+use oxiguitar_model::{Mix, Score};
 use oxiguitar_play::engine::MASTER_USUAL;
 use oxiguitar_play::{Control, Engine, Schedule, Sources, Timeline, TrackMix, engine};
 
@@ -43,8 +43,8 @@ pub type Output = Arc<dyn Fn(Fill, Lost) -> Result<Box<dyn Any>, String> + Send 
 
 /// A song ready to play.
 pub struct Prepared {
-    /// Its instruments.
-    pub sources: Sources,
+    /// Its instruments, or none when those there are play it too.
+    pub sources: Option<Sources>,
     /// When everything in it plays.
     pub timeline: Timeline,
     /// The same, as the engine reads it.
@@ -53,18 +53,29 @@ pub struct Prepared {
     pub silent: Vec<String>,
 }
 
-/// Gets a song's instruments ready. The error is a sentence for the user.
-pub(crate) type Prepare = Box<dyn FnMut(&Score) -> Result<Prepared, String> + Send>;
+/// Gets a song ready, with instruments made anew if asked to. The error is a
+/// sentence for the user.
+pub(crate) type Prepare = Box<dyn FnMut(&Score, bool) -> Result<Prepared, String> + Send>;
 
 /// What instruments are ready for: the opened file, by number, which choice of
 /// sounds, and how many times the song was changed.
 pub(crate) type Of = (u64, u64, u64);
 
+/// What the output opens for.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum For {
+    /// The song.
+    Song,
+    /// One note of it, that was just written: which, by number.
+    Note(u64),
+}
+
 enum ToSound {
-    /// Get the song ready, if it isn't, and open the output.
+    /// Get the song ready, or a note of it, if it isn't, and open the output.
     Play {
         score: Arc<Score>,
         song: Of,
+        what: For,
     },
     /// Close the output, whatever sounds.
     Close,
@@ -83,10 +94,14 @@ pub(crate) enum FromSound {
         control: Control,
         silent: Vec<String>,
     },
+    /// They play this too now: what there is to play.
+    Changed(Arc<Schedule>),
     /// The output is open.
-    Open,
+    Open(For),
     /// It can't play, or no longer: a sentence.
-    Failed(String),
+    Failed(For, String),
+    /// The output is closed.
+    Closed,
 }
 
 /// The thread, which ends with this.
@@ -116,10 +131,12 @@ impl Sound {
                     tell: Box::new(tell),
                     to: back,
                     song: None,
+                    what: For::Song,
                     engine: None,
                     home: Arc::default(),
                     stream: None,
                     rendered: Arc::default(),
+                    rest: Arc::default(),
                 };
                 thread.run(&from);
             })
@@ -127,9 +144,10 @@ impl Sound {
         Sound(to)
     }
 
-    /// Gets a song ready to play and opens the output.
-    pub(crate) fn play(&self, score: Arc<Score>, song: Of) {
-        self.send(ToSound::Play { score, song });
+    /// Gets a song ready to play, or a note of it, and opens the output.
+    /// `score` holds only what is to be played.
+    pub(crate) fn play(&self, score: Arc<Score>, song: Of, what: For) {
+        self.send(ToSound::Play { score, song, what });
     }
 
     pub(crate) fn close(&self) {
@@ -145,6 +163,16 @@ impl Sound {
 impl Drop for Sound {
     fn drop(&mut self) {
         self.send(ToSound::Quit);
+    }
+}
+
+/// A track's mixer settings, as the engine takes them.
+pub(crate) fn mix_of(mix: &Mix) -> TrackMix {
+    TrackMix {
+        volume: mix.volume,
+        pan: mix.pan,
+        mute: mix.mute,
+        solo: mix.solo,
     }
 }
 
@@ -168,30 +196,38 @@ struct Thread {
     tell: Box<dyn Fn(FromSound)>,
     /// For the output's callbacks to say something here.
     to: Sender<ToSound>,
-    /// What the engine is ready for.
+    /// What the engine is ready for: a song, and what of it.
     song: Option<Of>,
+    what: For,
     /// The engine, while no stream has it.
     engine: Option<Engine>,
     home: Arc<Mutex<Option<Engine>>>,
     stream: Option<Box<dyn Any>>,
     /// Whether the open stream has played anything.
     rendered: Arc<AtomicBool>,
+    /// How many frames ago the sound stopped, up to [`TAIL`]. It counts from
+    /// the start again for each note that is tried, however short.
+    rest: Arc<AtomicUsize>,
 }
 
 impl Thread {
     fn run(mut self, from: &Receiver<ToSound>) {
         while let Ok(m) = from.recv() {
             match m {
-                ToSound::Play { score, song } => {
-                    match self.ready(&score, song).and_then(|()| self.open()) {
-                        Ok(()) => (self.tell)(FromSound::Open),
-                        Err(why) => (self.tell)(FromSound::Failed(why)),
+                ToSound::Play { score, song, what } => {
+                    self.rest.store(0, Ordering::Relaxed);
+                    let ready = self.ready(&score, song, what);
+                    match ready.and_then(|()| self.open()) {
+                        Ok(()) => (self.tell)(FromSound::Open(what)),
+                        Err(why) => (self.tell)(FromSound::Failed(what, why)),
                     }
                 }
                 ToSound::Close => self.close(),
                 ToSound::Quiet => {
-                    // Play may have been pressed since.
-                    if !self.sounding.load(Ordering::Relaxed) {
+                    // Something may have been played since.
+                    if !self.sounding.load(Ordering::Relaxed)
+                        && self.rest.load(Ordering::Relaxed) >= TAIL
+                    {
                         self.close();
                     }
                 }
@@ -208,7 +244,7 @@ impl Thread {
                             Err("The audio output stopped.".to_owned())
                         };
                         if let Err(why) = opened {
-                            (self.tell)(FromSound::Failed(why));
+                            (self.tell)(FromSound::Failed(For::Song, why));
                         }
                     }
                 }
@@ -218,33 +254,33 @@ impl Thread {
         self.close();
     }
 
-    fn ready(&mut self, score: &Score, song: Of) -> Result<(), String> {
-        if self.song == Some(song) {
+    fn ready(&mut self, score: &Score, song: Of, what: For) -> Result<(), String> {
+        if self.song == Some(song) && self.what == what {
             return Ok(());
         }
-        self.close();
+        let anew = self.song.is_none_or(|s| (s.0, s.1) != (song.0, song.1));
+        if anew {
+            self.close();
+            // The old instruments go before the new ones come: a phone may
+            // not have the memory for both.
+            self.engine = None;
+        }
         self.song = None;
-        // The old instruments go before the new ones come: a phone may not
-        // have the memory for both.
-        self.engine = None;
-        let ready = (self.prepare)(score)?;
+        let ready = (self.prepare)(score, anew)?;
+        self.what = what;
+        let Some(mut sources) = ready.sources else {
+            self.song = Some(song);
+            (self.tell)(FromSound::Changed(Arc::new(ready.schedule)));
+            return Ok(());
+        };
+        self.close();
         let (eng, mut control) = engine(RATE, CAPACITY);
-        let mut sources = ready.sources;
         sources.fit(&ready.schedule);
         control.set_schedule(Arc::new(ready.schedule));
         control.set_sources(sources);
         control.set_master(MASTER_USUAL);
         for (t, track) in score.tracks.iter().enumerate() {
-            let m = &track.mix;
-            control.set_mix(
-                t,
-                TrackMix {
-                    volume: m.volume,
-                    pan: m.pan,
-                    mute: m.mute,
-                    solo: m.solo,
-                },
-            );
+            control.set_mix(t, mix_of(&track.mix));
         }
         self.engine = Some(eng);
         self.song = Some(song);
@@ -268,7 +304,8 @@ impl Thread {
         let (sounding, quiet) = (self.sounding.clone(), self.to.clone());
         self.rendered = Arc::default();
         let rendered = self.rendered.clone();
-        let mut rest = 0;
+        self.rest.store(0, Ordering::Relaxed);
+        let rest = self.rest.clone();
         let fill = move |out: &mut [f32], delay: u64| {
             if let Some(engine) = &mut keeper.engine {
                 engine.render(
@@ -279,10 +316,10 @@ impl Thread {
             }
             rendered.store(true, Ordering::Relaxed);
             if sounding.load(Ordering::Relaxed) {
-                rest = 0;
-            } else if rest < TAIL {
-                rest += out.len() / 2;
-                if rest >= TAIL {
+                rest.store(0, Ordering::Relaxed);
+            } else if rest.load(Ordering::Relaxed) < TAIL {
+                let frames = out.len() / 2;
+                if rest.fetch_add(frames, Ordering::Relaxed) + frames >= TAIL {
                     // Once, and into silence: the only time this thread is
                     // allowed to allocate.
                     let _ = quiet.send(ToSound::Quiet);
@@ -310,6 +347,7 @@ impl Thread {
         if let Some(stream) = self.stream.take() {
             drop(stream);
             self.take_home();
+            (self.tell)(FromSound::Closed);
         }
     }
 
@@ -340,8 +378,12 @@ mod tests {
         (sound, sounding, told)
     }
 
+    /// What it says next, but for that the output was closed.
     fn next(told: &Receiver<FromSound>) -> FromSound {
-        told.recv_timeout(Duration::from_secs(60)).unwrap()
+        let open = |m: &FromSound| !matches!(m, FromSound::Closed);
+        std::iter::repeat_with(|| told.recv_timeout(Duration::from_secs(60)).unwrap())
+            .find(open)
+            .unwrap()
     }
 
     #[test]
@@ -349,7 +391,7 @@ mod tests {
         let speaker = Speaker::default();
         let (sound, _, told) = started(&speaker);
         let score = song("song.gp").score;
-        sound.play(score.clone(), (1, 0, 0));
+        sound.play(score.clone(), (1, 0, 0), For::Song);
         let FromSound::Ready {
             song: (1, 0, 0),
             mut control,
@@ -358,18 +400,18 @@ mod tests {
         else {
             panic!("not ready");
         };
-        assert!(matches!(next(&told), FromSound::Open));
+        assert!(matches!(next(&told), FromSound::Open(For::Song)));
         assert_eq!(speaker.play(0.1), 0.0, "nothing before Play");
         control.play(0.0, false);
         assert!(speaker.play(0.1) > 0.0, "it sounds");
         // Closed and opened again: the same engine goes on.
         sound.close();
         speaker.until_open(false);
-        sound.play(score.clone(), (1, 0, 0));
-        assert!(matches!(next(&told), FromSound::Open));
+        sound.play(score.clone(), (1, 0, 0), For::Song);
+        assert!(matches!(next(&told), FromSound::Open(For::Song)));
         assert!(speaker.play(0.6) > 0.0, "and still does");
         // Another song needs its own instruments.
-        sound.play(score.clone(), (2, 0, 0));
+        sound.play(score.clone(), (2, 0, 0), For::Song);
         assert!(matches!(
             next(&told),
             FromSound::Ready {
@@ -377,9 +419,9 @@ mod tests {
                 ..
             }
         ));
-        assert!(matches!(next(&told), FromSound::Open));
+        assert!(matches!(next(&told), FromSound::Open(For::Song)));
         // And so does another choice of sounds.
-        sound.play(score, (2, 1, 0));
+        sound.play(score, (2, 1, 0), For::Song);
         assert!(matches!(
             next(&told),
             FromSound::Ready {
@@ -390,12 +432,45 @@ mod tests {
     }
 
     #[test]
+    fn a_changed_song_keeps_its_instruments_and_the_output() {
+        let speaker = Speaker::default();
+        let (sound, _, told) = started(&speaker);
+        let score = song("song.gp").score;
+        sound.play(score.clone(), (1, 0, 0), For::Song);
+        let FromSound::Ready { mut control, .. } = next(&told) else {
+            panic!("not ready");
+        };
+        assert!(matches!(next(&told), FromSound::Open(For::Song)));
+        // Without its notes.
+        let mut silent = (*score).clone();
+        for track in &mut silent.tracks {
+            (track.staves[0].bars.iter_mut()).for_each(|b| b.voices[0].beats.clear());
+        }
+        for (score, song, what, sounds) in [
+            (Arc::new(silent), (1, 0, 1), For::Song, false),
+            (score.clone(), (1, 0, 2), For::Song, true),
+            (score, (1, 0, 2), For::Note(1), true),
+        ] {
+            sound.play(score, song, what);
+            let FromSound::Changed(schedule) = next(&told) else {
+                panic!("new instruments");
+            };
+            assert!(matches!(next(&told), FromSound::Open(w) if w == what));
+            control.pause();
+            control.set_schedule(schedule);
+            control.play(0.0, false);
+            assert_eq!(speaker.play(0.1) > 0.0, sounds, "{song:?}");
+        }
+        speaker.until_opened(1);
+    }
+
+    #[test]
     fn the_output_closes_once_the_last_notes_have_rung_out() {
         let speaker = Speaker::default();
         let (sound, sounding, told) = started(&speaker);
-        sound.play(song("song.gp").score, (1, 0, 0));
+        sound.play(song("song.gp").score, (1, 0, 0), For::Song);
         assert!(matches!(next(&told), FromSound::Ready { .. }));
-        assert!(matches!(next(&told), FromSound::Open));
+        assert!(matches!(next(&told), FromSound::Open(For::Song)));
         speaker.play(3.0);
         sounding.store(false, Ordering::Relaxed);
         speaker.play(2.0);
@@ -414,11 +489,11 @@ mod tests {
     fn the_sound_goes_on_through_another_output() {
         let speaker = Speaker::default();
         let (sound, _, told) = started(&speaker);
-        sound.play(song("song.gp").score, (1, 0, 0));
+        sound.play(song("song.gp").score, (1, 0, 0), For::Song);
         let FromSound::Ready { mut control, .. } = next(&told) else {
             panic!("not ready");
         };
-        assert!(matches!(next(&told), FromSound::Open));
+        assert!(matches!(next(&told), FromSound::Open(For::Song)));
         control.play(0.0, false);
         speaker.play(0.5);
         speaker.unplug();
@@ -428,6 +503,6 @@ mod tests {
         speaker.unplug();
         speaker.until_opened(3);
         speaker.unplug();
-        assert!(matches!(next(&told), FromSound::Failed(_)));
+        assert!(matches!(next(&told), FromSound::Failed(..)));
     }
 }
