@@ -59,3 +59,4 @@ button there too.
 | What is being edited stays in sight, however the page changes | `what_is_edited_stays_in_sight` |
 | Selecting beats: the caret's bar, or the bars of the loop, with two ends to drag to any beat, also over many bars. Rhythm, a rest and Delete then go for all of them | `beats_are_selected_with_two_ends_to_drag`, `a_tool_goes_for_all_that_is_selected` |
 | Cut, copy and paste, of what is selected or of the caret's beat, also into another song | `cut_copy_and_paste_beats`, `what_was_copied_can_be_pasted_into_another_song` |
+| Effects: hammer-on or pull-off, a slide, a bend by a tone or a semitone, and palm mute, on the caret's note or on all that is selected. A bend and a palm mute are heard at once | `effects_go_on_the_note_and_off_again` |

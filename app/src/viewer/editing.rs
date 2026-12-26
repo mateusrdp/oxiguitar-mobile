@@ -6,7 +6,7 @@
 
 use std::sync::Arc;
 
-use oxiguitar_edit::Command;
+use oxiguitar_edit::{Command, Effect};
 use oxiguitar_model::{Score, Tuplet};
 use slint::{Model, ModelRc, VecModel};
 
@@ -119,6 +119,11 @@ pub(super) fn change(
 /// with the others of its beat.
 pub(super) fn write(state: &Shared, ui: &AppWindow, key: u8) {
     change(state, ui, |editor, score| editor.write(score, key));
+    hear(state);
+}
+
+/// Plays the caret's beat.
+fn hear(state: &Shared) {
     let mut s = state.borrow_mut();
     if s.player.goes() {
         return;
@@ -152,6 +157,18 @@ pub(super) fn use_tool(state: &Shared, ui: &AppWindow, tool: Tool) {
         Tool::Dot => command(Command::Dot),
         Tool::Triplet => command(Command::Tuplet(Tuplet::TRIPLET)),
         Tool::Delete => change(state, ui, Editor::delete),
+        Tool::Hammer => command(Command::Effect(Effect::HammerPull)),
+        Tool::Slide => command(Command::Effect(editor::SLIDE)),
+        // These two are heard in the note alone.
+        Tool::Bend => {
+            change(state, ui, Editor::bend);
+            hear(state);
+        }
+        // The whole beat is muted if one of its notes is.
+        Tool::Mute => {
+            command(Command::Effect(Effect::PalmMuteBeat));
+            hear(state);
+        }
         Tool::Select => select(state, ui),
         Tool::Cut => change(state, ui, Editor::cut),
         Tool::Copy => copy(state, ui),
@@ -275,7 +292,12 @@ pub(super) fn show(s: &State, ui: &AppWindow) {
         tie: marks.tie,
         dot: marks.dot,
         triplet: marks.triplet,
+        hammer: marks.hammer,
+        slide: marks.slide,
+        bend: marks.bend,
+        mute: marks.mute,
     });
+    ui.set_can_mark(at.is_some_and(|(_, score)| s.editor.can_mark(score)));
     let selected = s.editor.selection().is_some();
     ui.set_can_delete(at.is_some_and(|(c, score)| selected || editor::deletes(score, c).is_some()));
     ui.set_can_copy(at.is_some_and(|(_, score)| s.editor.can_copy(score)));
@@ -567,6 +589,14 @@ mod tests {
             .collect()
     }
 
+    /// Waits for a note, which the sound's thread gets ready.
+    fn until_heard(app: &App) {
+        let speaker = app.speaker.clone();
+        app.until("a note is heard", move |_| {
+            speaker.is_open() && speaker.play(0.01) > 0.0
+        });
+    }
+
     #[test]
     fn one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord() {
         on_window_thread(|| {
@@ -581,9 +611,7 @@ mod tests {
             assert_eq!(notes(1, 2), [(1, 5)]);
             assert_eq!(app.ui.get_key_here(), 5);
             assert_eq!(app.sounding.get(), Some(true));
-            app.speaker.until_open(true);
-            app.frames();
-            assert!(app.speaker.play(0.05) > 0.0, "it is heard");
+            until_heard(&app);
             assert!(!app.ui.get_playing());
             // A quarter at 120, and no more of the song.
             assert_eq!(app.speaker.play(1.5), 0.0);
@@ -598,9 +626,7 @@ mod tests {
             app.frames();
             app.speaker.play(0.6);
             app.press("Write 0");
-            app.frames();
-            app.wait(50);
-            assert!(app.speaker.play(0.05) > 0.0);
+            until_heard(&app);
             for _ in 0..3 {
                 app.press("Undo");
             }
@@ -608,8 +634,13 @@ mod tests {
             assert!(!app.ui.get_can_undo());
 
             // The output closes by itself, and the sound is given back.
-            app.speaker.play(2.45);
-            app.speaker.until_open(false);
+            let speaker = app.speaker.clone();
+            app.until("it closes", move |_| {
+                if speaker.is_open() {
+                    speaker.play(0.01);
+                }
+                !speaker.is_open()
+            });
             let sounding = app.sounding.clone();
             app.until("others may sound", move |_| sounding.get() == Some(false));
             // The song then plays as it now is, from the caret.
@@ -637,8 +668,7 @@ mod tests {
             // One that comes while a note sounds ends it.
             app.may_sound.set(true);
             app.press("Write 0");
-            app.speaker.until_open(true);
-            app.frames();
+            until_heard(&app);
             crate::viewer::silence();
             let sounding = app.sounding.clone();
             app.until("it is given back", move |_| sounding.get() == Some(false));
@@ -960,6 +990,10 @@ mod tests {
         "Shorter",
         "Dot",
         "Triplet",
+        "Hammer-on or pull-off",
+        "Slide",
+        "Bend",
+        "Palm mute",
         "Select",
         "Cut",
         "Copy",
@@ -1094,6 +1128,53 @@ mod tests {
                 app.press("Undo");
             }
             assert_eq!((beats(), lengths(1)), (4, [(Quarter, 0); 4]));
+        });
+    }
+
+    #[test]
+    fn effects_go_on_the_note_and_off_again() {
+        on_window_thread(|| {
+            let app = App::sized(&folder("effects"), 800, 1280);
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            app.until("the tools are there", is_drawn);
+            let effects = |beat: usize| {
+                let bar = score().tracks[0].staves[0].bars[1].clone();
+                bar.voices[0].beats[beat].notes[0].effects.clone()
+            };
+            tap(&app, 1, 1, 4);
+            assert!(!app.ui.get_can_mark(), "no note on this string");
+            tap(&app, 1, 1, 1);
+            assert!(app.ui.get_can_mark());
+            app.press("Hammer-on or pull-off");
+            assert!(effects(1).hammer_pull && app.ui.get_marks().hammer);
+            app.press("Hammer-on or pull-off");
+            app.press("Slide");
+            assert!(!effects(1).hammer_pull && app.ui.get_marks().slide);
+            app.press("Slide");
+            assert!(!app.speaker.is_open(), "they lead to the next note");
+
+            // A tone, a semitone, and none.
+            for cents in [Some(200), Some(100), None] {
+                app.press("Bend");
+                let top = effects(1).bend.map(|b| b.points.last().unwrap().cents);
+                assert_eq!((top, app.ui.get_marks().bend), (cents, cents.is_some()));
+            }
+            app.speaker.until_open(true);
+            app.press("Palm mute");
+            assert!(effects(1).palm_mute && app.ui.get_marks().mute);
+            until_heard(&app);
+
+            // On all of them, and then on none.
+            app.until("the page is drawn", is_drawn);
+            app.press("Select");
+            app.press("Palm mute");
+            assert!((0..4).all(|b| effects(b).palm_mute));
+            app.press("Palm mute");
+            assert!((0..4).all(|b| !effects(b).palm_mute));
+            app.press("Bend");
+            assert!((0..4).all(|b| effects(b).bend.is_some()));
         });
     }
 

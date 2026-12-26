@@ -6,10 +6,11 @@
 
 use std::sync::Arc;
 
-use oxiguitar_edit::{Caret, Clip, Command, History, Paste, Selection, VOICES, onsets};
+use oxiguitar_edit::{Caret, Clip, Command, Effect, History, Paste, Selection, VOICES, onsets};
 use oxiguitar_layout::Hits;
 use oxiguitar_model::{
-    Bar, Beat, BeatKind, MasterBar, NotePlace, Pitch, Score, Staff, Track, Tuplet, Voice, drums,
+    Bar, Beat, BeatKind, Bend, BendPoint, MasterBar, Note, NotePlace, Pitch, Ratio, Score, Slide,
+    Staff, Track, Tuplet, Voice, drums,
 };
 
 use crate::player::At;
@@ -208,6 +209,31 @@ impl Editor {
         self.apply(score, if none { Command::TieBeat } else { Command::Tie })
     }
 
+    /// Bends by a tone, then by a semitone, then no longer. A bend of another
+    /// shape, which the desktop makes, goes at once.
+    pub(crate) fn bend(&mut self, score: &mut Score) -> bool {
+        let Some(caret) = self.caret else {
+            return false;
+        };
+        let bend = marked(score, caret, self.selection)
+            .next()
+            .and_then(|(_, n)| n.effects.bend.as_ref());
+        let next = match bend {
+            None => Some(bend_by(200)),
+            Some(b) if *b == bend_by(200) => Some(bend_by(100)),
+            Some(_) => None,
+        };
+        self.apply_to_all(score, Command::Bend(next))
+    }
+
+    /// Whether an effect has a note to be on.
+    pub(crate) fn can_mark(&self, score: &Score) -> bool {
+        (self.caret).is_some_and(|c| {
+            let strings = !is_drums(score, c) && !keys(score, c).is_empty();
+            strings && marked(score, c, self.selection).next().is_some()
+        })
+    }
+
     /// Deletes what [`deletes`] says.
     pub(crate) fn delete(&mut self, score: &mut Score) -> bool {
         if self.selection.is_some() {
@@ -343,6 +369,45 @@ pub(crate) fn deletes(score: &Score, caret: Caret) -> Option<Command> {
     (!has_strings || key_here(score, caret).is_some()).then_some(Command::DeleteNote)
 }
 
+/// The notes an effect goes on, each with its beat: those of the selection, or
+/// the one on the caret's string.
+fn marked(
+    score: &Score,
+    caret: Caret,
+    selection: Option<Selection>,
+) -> impl Iterator<Item = (&Beat, &Note)> {
+    let all = selection.is_some();
+    let here = Selection::Beats {
+        track: caret.track,
+        staff: caret.staff,
+        voice: caret.voice,
+        from: (caret.bar, caret.beat),
+        to: (caret.bar, caret.beat),
+    };
+    (selection.unwrap_or(here).spans(score).into_iter())
+        .filter_map(move |span| {
+            let (voice, first, last) = span.beats?;
+            let staff = score.tracks.get(span.at.track)?.staves.get(span.at.staff)?;
+            let beats = &staff.bars.get(span.at.bar)?.voices.get(voice)?.beats;
+            // The caret may be after the last one.
+            beats.get(first..=last)
+        })
+        .flatten()
+        .flat_map(|beat| beat.notes.iter().map(move |n| (beat, n)))
+        .filter(move |(_, n)| all || n.string() == Some(caret.string))
+}
+
+/// A bend up by so many cents, reached half way, as the desktop makes it.
+fn bend_by(cents: i32) -> Bend {
+    let point = |at, cents| BendPoint {
+        offset: Ratio::new(at, 2).unwrap_or(Ratio::ZERO),
+        cents,
+    };
+    Bend {
+        points: vec![point(0, 0), point(1, cents), point(2, cents)],
+    }
+}
+
 /// What the caret's note and beat are, for the buttons that switch it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Marks {
@@ -350,7 +415,14 @@ pub(crate) struct Marks {
     pub(crate) tie: bool,
     pub(crate) dot: bool,
     pub(crate) triplet: bool,
+    pub(crate) hammer: bool,
+    pub(crate) slide: bool,
+    pub(crate) bend: bool,
+    pub(crate) mute: bool,
 }
+
+/// Slides as the button makes them: into the next note, which isn't struck.
+pub(crate) const SLIDE: Effect = Effect::Slide(Slide::Legato);
 
 pub(crate) fn marks(score: &Score, caret: Caret) -> Marks {
     let Some(beat) = beat_at(score, caret) else {
@@ -363,6 +435,10 @@ pub(crate) fn marks(score: &Score, caret: Caret) -> Marks {
         tie: note.is_some_and(|n| n.tie),
         dot: beat.duration.dots == 1,
         triplet: beat.duration.tuplets == [Tuplet::TRIPLET],
+        hammer: note.is_some_and(|n| Effect::HammerPull.on_note(beat, n)),
+        slide: note.is_some_and(|n| SLIDE.on_note(beat, n)),
+        bend: note.is_some_and(|n| n.effects.bend.is_some()),
+        mute: note.is_some_and(|n| Effect::PalmMute.on_note(beat, n)),
     }
 }
 
@@ -442,7 +518,7 @@ pub(crate) fn place_of(score: &Score, caret: Caret) -> At {
 fn caret_from(score: &Score, track: usize, at: At) -> Option<Caret> {
     let start = Caret::at_start(score, track)?.to_bar(score, at.bar);
     let beat = start.voice_in(score).map_or(0, |v| {
-        let after = |o: &oxiguitar_model::Ratio| o.to_f64() > at.offset + 1e-9;
+        let after = |o: &Ratio| o.to_f64() > at.offset + 1e-9;
         let starts = onsets(v);
         let next = starts.iter().position(after).unwrap_or(starts.len());
         next.saturating_sub(1)
@@ -542,7 +618,7 @@ pub(crate) fn found(hits: &Hits, c: Caret) -> Option<oxiguitar_layout::Found> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use oxiguitar_model::{Beat, Duration, Note, NoteValue, Voice};
+    use oxiguitar_model::{Duration, NoteValue};
 
     /// The first bar's second voice: a half note on string 5, then one on
     /// string 6. The first has four quarters on string 1.
