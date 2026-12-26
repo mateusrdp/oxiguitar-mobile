@@ -12,7 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use oxiguitar_model::{Ratio, Score};
-use oxiguitar_play::{Control, TimeMap, Timeline};
+use oxiguitar_play::{Control, Schedule, TimeMap, Timeline, TrackMix};
 
 /// Tells the time.
 pub(crate) type Now = Rc<dyn Fn() -> Instant>;
@@ -88,6 +88,8 @@ pub(crate) struct Player {
     /// The engine's last jump, until the sound from there is heard.
     jump: Option<Jump>,
     sounding: Arc<AtomicBool>,
+    /// The track whose mix a note that was tried has taken.
+    soloed: Option<usize>,
     /// The bars played over and over, the last one too.
     looped: Option<(usize, usize)>,
     count_in: bool,
@@ -139,6 +141,7 @@ impl Player {
             counted: None,
             jump: None,
             sounding: Arc::default(),
+            soloed: None,
             looped: None,
             count_in: false,
             metronome: false,
@@ -201,6 +204,54 @@ impl Player {
     /// The song's instruments are ready.
     pub(crate) fn ready(&mut self, control: Control) {
         self.control = Some(control);
+        self.soloed = None;
+    }
+
+    /// The song's instruments have something else to play, now that nothing
+    /// does.
+    pub(crate) fn change(&mut self, schedule: Arc<Schedule>) {
+        if let Some(control) = &mut self.control {
+            // A note that was tried may still sound, and the engine takes
+            // nothing new meanwhile.
+            control.pause();
+            control.set_schedule(schedule);
+        }
+    }
+
+    /// The window wants a note to be heard: the output is to stay open.
+    pub(crate) fn ask_note(&self) {
+        self.sounding.store(true, Ordering::Relaxed);
+    }
+
+    /// The output is open for a note, which lasts so many seconds: plays it,
+    /// unless the song goes on by now.
+    pub(crate) fn play_note(&mut self, track: usize, seconds: f64) {
+        if self.goes() {
+            return;
+        }
+        if let Some(control) = &mut self.control {
+            control.collect();
+            control.set_loop(None);
+            control.set_speed(1.0);
+            control.set_metronome(false);
+            // It is heard whatever the mixer says of its track.
+            let alone = TrackMix {
+                solo: true,
+                ..TrackMix::default()
+            };
+            control.set_mix(track, alone);
+            self.soloed = Some(track);
+            control.play_until(0.0, Some(seconds), false);
+        }
+        self.sounding.store(false, Ordering::Relaxed);
+    }
+
+    /// Ends a note that is being tried.
+    pub(crate) fn hush(&mut self) {
+        if let Some(control) = self.control.as_mut().filter(|_| self.soloed.is_some()) {
+            control.pause();
+        }
+        self.sounding.store(false, Ordering::Relaxed);
     }
 
     /// Goes on from where it is, without a sound.
@@ -235,7 +286,7 @@ impl Player {
     }
 
     /// The output is open: plays, unless it was paused meanwhile.
-    pub(crate) fn opened(&mut self) {
+    pub(crate) fn opened(&mut self, mix: &[TrackMix]) {
         if self.state != State::Starting {
             return;
         }
@@ -253,6 +304,9 @@ impl Player {
         };
         // An end that nobody waited for isn't this one's.
         control.collect();
+        if let Some(track) = self.soloed.take() {
+            control.set_mix(track, mix.get(track).copied().unwrap_or_default());
+        }
         control.set_loop(looped);
         control.set_speed(rate);
         control.set_metronome(self.metronome);

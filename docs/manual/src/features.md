@@ -49,3 +49,7 @@ button there too.
 | Undo and redo, without a limit, also after the pencil was put down | `a_change_is_undone_and_redone_and_only_its_line_is_drawn_again` |
 | Nothing is changed while a song plays or scrolls | `nothing_is_changed_while_the_song_goes_on` |
 | A change draws only what it changed; on an eInk screen it is one new picture | `a_changed_note_leaves_the_rest_of_the_page_as_it_was`, `a_changed_page_is_drawn_as_a_new_one_would_be`, `on_an_eink_screen_a_change_is_one_new_picture` |
+| One press on a strip of frets writes a note on the caret's string; the caret stays, so a chord is a few presses. On a drum track the strip has the numbers of the kit's elements | `one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord`, `the_strip_offers_what_the_caret_can_take` |
+| A note that is written is heard, with the others of its beat and at the tempo of its place, but not while the system lets the app make no sound | `one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord`, `a_beat_alone_has_the_tempo_of_its_place`, `a_note_is_written_in_silence_during_a_call` |
+| An edited song keeps its instruments: only its notes are made ready again | `an_edited_song_keeps_its_instruments`, `a_changed_song_keeps_its_instruments_and_the_output` |
+| The strip scrolls, by the finger or on an eInk screen by as many as are seen, and can be put away | `the_strip_scrolls_and_can_be_put_away` |

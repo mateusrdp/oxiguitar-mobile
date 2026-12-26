@@ -7,6 +7,7 @@
 use std::sync::Arc;
 
 use oxiguitar_model::Score;
+use slint::{Model, ModelRc, VecModel};
 
 use super::{AppWindow, Shared, State, lay_out, playing, still};
 use crate::cursor;
@@ -105,9 +106,37 @@ pub(super) fn change(
     }
 }
 
+/// A key of the strip was pressed: its note is written at the caret and heard,
+/// with the others of its beat.
+pub(super) fn write(state: &Shared, ui: &AppWindow, key: u8) {
+    change(state, ui, |editor, score| editor.write(score, key));
+    let mut s = state.borrow_mut();
+    if s.player.goes() {
+        return;
+    }
+    // Also when it was there already.
+    let alone = (s.editor.caret()).and_then(|caret| {
+        let score = &s.document.as_ref()?.score;
+        Some((caret.track, editor::beat_alone(score, caret)?))
+    });
+    if let Some((track, (score, seconds))) = alone {
+        playing::try_note(&mut s, score, track, seconds);
+    }
+}
+
 /// Shows what the pencil can do.
 pub(super) fn show(s: &State, ui: &AppWindow) {
     ui.set_editing(s.editor.is_on());
+    let score = s.document.as_ref().map(|d| &d.score);
+    let (keys, here) = (s.editor.caret().zip(score)).map_or((Vec::new(), None), |(c, score)| {
+        (editor::keys(score, c), editor::key_here(score, c))
+    });
+    // The same again would draw the strip again.
+    if !keys.iter().map(|k| i32::from(*k)).eq(ui.get_keys().iter()) {
+        let keys: Vec<i32> = keys.into_iter().map(i32::from).collect();
+        ui.set_keys(ModelRc::new(VecModel::from(keys)));
+    }
+    ui.set_key_here(here.map_or(-1, i32::from));
     ui.set_can_undo(s.editor.can_undo());
     ui.set_can_redo(s.editor.can_redo());
 }
@@ -172,7 +201,7 @@ mod tests {
     use crate::viewer::here;
     use crate::viewer::tests::{is_drawn, on_eink, picture};
     use oxiguitar_edit::Command;
-    use slint::{ComponentHandle, Model};
+    use slint::ComponentHandle;
 
     /// The song's score, as it now is.
     fn score() -> Arc<Score> {
@@ -353,14 +382,26 @@ mod tests {
             app.until("the change is drawn", is_drawn);
             let changed = score();
             let caret = app.ui.get_caret();
-            for (go, stop) in [("Play", "Pause"), ("Scroll", "Stop scrolling")] {
-                app.press(go);
+            for scrolls in [false, true] {
+                let switch = || {
+                    if scrolls {
+                        app.ui.invoke_scroll();
+                    } else {
+                        app.ui.invoke_play();
+                    }
+                };
+                switch();
+                assert_eq!(
+                    (app.ui.get_playing(), app.ui.get_scrolling()),
+                    (!scrolls, scrolls)
+                );
                 assert!(!app.ui.get_caret().shown);
                 assert_eq!(app.ui.get_cursor().top, caret.top, "from the caret");
                 app.ui.invoke_undo();
+                app.press("Write 5");
                 command(Command::Rest);
                 assert_eq!(score(), changed);
-                app.press(stop);
+                switch();
                 assert_eq!(app.ui.get_caret(), caret, "and it is back");
             }
             // Taking the pencil up stops the song.
@@ -368,6 +409,186 @@ mod tests {
             app.press("Scroll");
             app.press("Edit");
             assert!(!app.ui.get_scrolling() && app.ui.get_editing());
+        });
+    }
+
+    /// The frets, and strings, of the first voice's beat.
+    fn notes(bar: usize, beat: usize) -> Vec<(u8, u8)> {
+        let score = score();
+        let beat = &score.tracks[0].staves[0].bars[bar].voices[0].beats[beat];
+        (beat.notes.iter())
+            .filter_map(|n| match n.place {
+                oxiguitar_model::NotePlace::Fretted { string, fret } => Some((string, fret)),
+                oxiguitar_model::NotePlace::Pitched(_) => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord() {
+        on_window_thread(|| {
+            let app = App::new(&folder("write"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            assert_eq!(app.ui.get_keys().row_count(), 25);
+            tap(&app, 1, 2, 1);
+            assert_eq!(app.ui.get_key_here(), 3, "the one that is there");
+            app.press("Write 5");
+            assert_eq!(notes(1, 2), [(1, 5)]);
+            assert_eq!(app.ui.get_key_here(), 5);
+            assert_eq!(app.sounding.get(), Some(true));
+            app.speaker.until_open(true);
+            app.frames();
+            assert!(app.speaker.play(0.05) > 0.0, "it is heard");
+            assert!(!app.ui.get_playing());
+            // A quarter at 120, and no more of the song.
+            assert_eq!(app.speaker.play(1.5), 0.0);
+
+            for string in [2, 3] {
+                tap(&app, 1, 2, string);
+                app.press("Write 0");
+                assert_eq!(at(), Some((0, 1, 2, string)), "the caret stays");
+            }
+            assert_eq!(notes(1, 2), [(1, 5), (2, 0), (3, 0)]);
+            // The same again only sounds.
+            app.frames();
+            app.speaker.play(0.6);
+            app.press("Write 0");
+            app.frames();
+            app.wait(50);
+            assert!(app.speaker.play(0.05) > 0.0);
+            for _ in 0..3 {
+                app.press("Undo");
+            }
+            assert_eq!(notes(1, 2), [(1, 3)]);
+            assert!(!app.ui.get_can_undo());
+
+            // The output closes by itself, and the sound is given back.
+            app.speaker.play(2.45);
+            app.speaker.until_open(false);
+            let sounding = app.sounding.clone();
+            app.until("others may sound", move |_| sounding.get() == Some(false));
+            // The song then plays as it now is, from the caret.
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.until("the cursor is there", |ui| ui.get_cursor().shown);
+            app.frames();
+            assert!(app.speaker.play(0.05) > 0.0);
+            assert!(app.speaker.play(0.6) > 0.0, "the next beat too");
+        });
+    }
+
+    #[test]
+    fn a_note_is_written_in_silence_during_a_call() {
+        on_window_thread(|| {
+            let app = App::new(&folder("in-call"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Edit");
+            app.may_sound.set(false);
+            app.press("Write 2");
+            assert_eq!(notes(0, 0), [(1, 2)]);
+            app.frames();
+            assert!(!app.speaker.is_open() && app.sounding.get().is_none());
+            // One that comes while a note sounds ends it.
+            app.may_sound.set(true);
+            app.press("Write 0");
+            app.speaker.until_open(true);
+            app.frames();
+            crate::viewer::silence();
+            let sounding = app.sounding.clone();
+            app.until("it is given back", move |_| sounding.get() == Some(false));
+            assert_eq!(app.speaker.play(0.3), 0.0);
+        });
+    }
+
+    #[test]
+    fn the_strip_scrolls_and_can_be_put_away() {
+        use i_slint_backend_testing::ElementHandle;
+        use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
+        on_window_thread(|| {
+            for (width, height, ink) in [
+                (411, 860, 0),
+                (860, 411, 1),
+                (800, 1280, 1),
+                (1366, 1024, 0),
+            ] {
+                let app = App::sized(&folder("strip"), width, height);
+                app.open("song.gp");
+                (0..ink).for_each(|_| app.ui.invoke_switch_ink());
+                app.until("the song is drawn", is_drawn);
+                let wide = width > height && height < 600;
+                let page = move |ui: &AppWindow| {
+                    if wide {
+                        ui.get_view_width()
+                    } else {
+                        ui.get_view_height()
+                    }
+                };
+                let before = page(&app.ui);
+                app.press("Edit");
+                let touch = if width.min(height) >= 600 { 60.0 } else { 52.0 };
+                app.until("the strip is there", move |ui| page(ui) == before - touch);
+                // Where the open string is, or would be: only those in sight
+                // are found.
+                let start = || {
+                    let found = (0..25u8).find_map(|n| {
+                        let name = format!("Write {n}");
+                        let mut found = ElementHandle::find_by_accessible_label(&app.ui, &name);
+                        Some((f32::from(n) * touch, found.next()?.absolute_position()))
+                    });
+                    let (before, place) = found.unwrap();
+                    if wide {
+                        (place.x, place.y - before)
+                    } else {
+                        (place.x - before, place.y)
+                    }
+                };
+                // Next to the bar, with the open string at its start.
+                let (x, y) = start();
+                let (w, h) = (width as f32, height as f32);
+                assert_eq!(
+                    (x, y),
+                    if wide {
+                        (w - 2.0 * touch, 0.0)
+                    } else {
+                        (0.0, h - 2.0 * touch)
+                    }
+                );
+                // A finger along it brings the higher ones, and writes none.
+                let (x, y) = (x + 20.0, y + 20.0);
+                let along = |by: f32| if wide { (x, y + by) } else { (x + by, y) };
+                let far = 300.0;
+                let (from, to) = (along(far), along(20.0));
+                app.touch(0, from.0, from.1, Started);
+                for step in 1..=10 {
+                    let part = step as f32 / 10.0;
+                    let (x, y) = (
+                        from.0 + (to.0 - from.0) * part,
+                        from.1 + (to.1 - from.1) * part,
+                    );
+                    app.touch(0, x, y, Moved);
+                    app.wait(15);
+                }
+                app.touch(0, to.0, to.1, Ended);
+                app.wait(600);
+                let moved = if wide { start().1 } else { start().0 };
+                let all = 25.0 * touch - if wide { h } else { w };
+                assert!(
+                    moved < -100.0 && moved >= -all - 0.5,
+                    "{moved} of {all} at {width}"
+                );
+                assert!(!app.ui.get_can_undo());
+
+                app.press("Tools");
+                app.until("the strip is gone", move |ui| page(ui) == before);
+                assert!(app.ui.get_editing());
+                app.press("Tools");
+                app.until("the strip is back", move |ui| page(ui) == before - touch);
+                app.press("Edit");
+                app.until("reading has all the page", move |ui| page(ui) == before);
+            }
         });
     }
 

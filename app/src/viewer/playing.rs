@@ -7,6 +7,8 @@
 use std::sync::Arc;
 
 use oxiguitar_edit::onsets;
+use oxiguitar_model::Score;
+use oxiguitar_play::TrackMix;
 
 use slint::{ModelRc, VecModel};
 
@@ -16,7 +18,7 @@ use super::{
 use crate::cursor;
 use crate::kept;
 use crate::player::{At, Player, Times};
-use crate::sound::{FromSound, Of, Sound};
+use crate::sound::{For, FromSound, Of, Sound, mix_of};
 use crate::sounds;
 use crate::ui::{Cursor, SoundSet, Stretch};
 
@@ -42,25 +44,56 @@ fn start(s: &mut State) -> bool {
     let Some(score) = s.document.as_ref().map(|d| d.score.clone()) else {
         return false;
     };
-    if !(s.sounding)(true) {
+    if !take_sound(s) {
         return false;
     }
     get_ready(s);
     s.player.start();
-    if s.sound.is_none() {
-        let sounding = s.player.sounding();
-        let tell = |m| on_window(move |s, ui| told(s, ui, m));
-        s.sound = Some(Sound::start(
-            (s.prepare)(),
-            s.output.clone(),
-            sounding,
-            tell,
-        ));
-    }
-    if let Some(sound) = &s.sound {
-        sound.play(score, song_of(s));
-    }
+    let song = song_of(s);
+    sound(s).play(score, song, For::Song);
     true
+}
+
+/// The song has the system's sound, if it may. It keeps what it has.
+fn take_sound(s: &mut State) -> bool {
+    s.has_sound = s.has_sound || (s.sounding)(true);
+    s.has_sound
+}
+
+/// Gives the system's sound back.
+fn give_sound(s: &mut State) {
+    if std::mem::take(&mut s.has_sound) {
+        (s.sounding)(false);
+    }
+}
+
+/// The sound's thread, made when it is first needed.
+fn sound(s: &mut State) -> &Sound {
+    let State {
+        sound,
+        prepare,
+        output,
+        player,
+        ..
+    } = s;
+    sound.get_or_insert_with(|| {
+        let tell = |m| on_window(move |s, ui| told(s, ui, m));
+        Sound::start(prepare(), output.clone(), player.sounding(), tell)
+    })
+}
+
+/// Has one note be heard, that was just written: `score` holds nothing else,
+/// and it lasts so many seconds. Not while the system lets the app make no
+/// sound.
+pub(super) fn try_note(s: &mut State, score: Score, track: usize, seconds: f64) {
+    if !take_sound(s) {
+        return;
+    }
+    s.player.ask_note();
+    s.tried = (s.tried.0 + 1, track, seconds);
+    let (song, note) = (song_of(s), For::Note(s.tried.0));
+    set_loading(s, true);
+    sound(s).play(Arc::new(score), song, note);
 }
 
 /// What the sound's thread knows the song by.
@@ -121,7 +154,7 @@ pub(super) fn stop(state: &Shared, ui: &AppWindow) {
     let went = {
         let mut s = state.borrow_mut();
         if s.player.plays() {
-            (s.sounding)(false);
+            give_sound(&mut s);
         }
         let went = s.player.goes();
         s.player.pause();
@@ -141,12 +174,18 @@ pub(super) fn silence(state: &Shared, ui: &AppWindow) {
     if state.borrow().player.plays() {
         stop(state, ui);
     }
+    let mut s = state.borrow_mut();
+    // A note that is being tried.
+    s.player.hush();
+    give_sound(&mut s);
 }
 
 /// The app is left: no sound, and nothing that keeps the phone awake.
 pub(super) fn close(state: &Shared, ui: &AppWindow) {
     stop(state, ui);
-    let s = state.borrow();
+    let mut s = state.borrow_mut();
+    s.player.hush();
+    give_sound(&mut s);
     set_loading(&s, false);
     if let Some(sound) = &s.sound {
         sound.close();
@@ -243,12 +282,35 @@ fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
                 }
             }
         }
-        FromSound::Open => {
-            s.player.opened();
+        FromSound::Changed(schedule) => s.player.change(schedule),
+        FromSound::Closed => {
+            if !s.player.plays() {
+                give_sound(&mut s);
+            }
+        }
+        FromSound::Open(For::Note(note)) => {
+            // A newer one is on its way else.
+            let (last, track, seconds) = s.tried;
+            if note == last {
+                s.player.play_note(track, seconds);
+            }
+        }
+        FromSound::Failed(For::Note(_), why) => {
+            // Nobody asked for a sound: the note is written all the same.
+            eprintln!("not heard: {why}");
+            s.player.hush();
+            give_sound(&mut s);
+        }
+        FromSound::Open(For::Song) => {
+            let mix: Vec<TrackMix> = (s.document.iter())
+                .flat_map(|d| &d.score.tracks)
+                .map(|t| mix_of(&t.mix))
+                .collect();
+            s.player.opened(&mix);
             drop(s);
             moved(state, ui);
         }
-        FromSound::Failed(why) => {
+        FromSound::Failed(For::Song, why) => {
             drop(s);
             eprintln!("not playing: {why}");
             ui.set_message(why.into());
@@ -272,7 +334,7 @@ pub(super) fn tapped(state: &Shared, ui: &AppWindow, x: f32, y: f32) {
 
 /// The sheet at a point of the page's pixels, and where on it, in points.
 pub(super) fn on_sheet(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<(usize, f32, f32)> {
-    if !s.is_made() || s.still.is_outdated() {
+    if !s.is_seen() {
         return None;
     }
     let px = s.px(s.size.0) * ui.get_live();
@@ -431,7 +493,7 @@ fn follow(state: &Shared, ui: &AppWindow, on: impl FnOnce(&mut Player) -> bool) 
         let ended = on(&mut s.player);
         if ended {
             if played {
-                (s.sounding)(false);
+                give_sound(&mut s);
             }
             show_going(&mut s, ui);
         }

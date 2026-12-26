@@ -20,7 +20,7 @@ use oxiguitar_layout::Hits;
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::canvas::{Sheets, TILE};
-use crate::document::{Document, Reader};
+use crate::document::{Document, Instruments, Reader};
 use crate::editor::Editor;
 use crate::kept::{self, Ink, View};
 use crate::page::{self, Ask, Colours, Shape, Tell};
@@ -170,11 +170,16 @@ struct State {
     prepare: Box<dyn Fn() -> Prepare>,
     output: Output,
     sounding: Box<dyn Fn(bool) -> bool>,
+    /// Whether the app has the system's sound, by `sounding`.
+    has_sound: bool,
     awake: Box<dyn Fn(bool)>,
     /// What `awake` was last told.
     kept_awake: bool,
     light: Box<dyn Fn(bool)>,
     sound: Option<Sound>,
+    /// The last note that was tried: its number, its track and how long it
+    /// lasts, in seconds.
+    tried: (u64, usize, f64),
     player: Player,
     /// Where the page was last left for the cursor to be in sight, and the
     /// top of the cursor's line of music then.
@@ -239,6 +244,13 @@ struct Of {
     shape: Shape,
 }
 
+impl Of {
+    /// Whether it is of the same tracks and shape of the same file.
+    fn is_but_for_changes(&self, other: &Of) -> bool {
+        (self.file, &self.tracks, self.shape) == (other.file, &other.tracks, other.shape)
+    }
+}
+
 impl State {
     fn zoom(&mut self) -> &mut f32 {
         if self.view.pages {
@@ -290,11 +302,19 @@ impl State {
             return false;
         };
         let now = self.px(self.size.0) * ui.window().scale_factor();
-        let same = Of {
-            revision: new.revision,
-            ..old.clone()
+        old.revision != new.revision
+            && old.is_but_for_changes(new)
+            && (*scale, *colours) == (now, self.colours())
+    }
+
+    /// Whether places on the page that is seen are told by `hits`: also while a
+    /// change of the song is being engraved, which moves little of it.
+    fn is_seen(&self) -> bool {
+        let but_for_changes = match (&self.drawn, &self.asked.1) {
+            (Some((old, ..)), Some(new)) => old.is_but_for_changes(new),
+            _ => false,
         };
-        old.revision != new.revision && same == *new && (*scale, *colours) == (now, self.colours())
+        (self.is_made() || but_for_changes) && !self.still.is_outdated()
     }
 
     /// Whether the newest engraving asked for is there.
@@ -338,7 +358,12 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
     });
     let prepare = Box::new(move || -> Prepare {
         let reader = reader.clone();
-        Box::new(move |score| reader().prepare(score))
+        let mut instruments = None;
+        Box::new(move |score, anew| {
+            instruments
+                .get_or_insert_with(|| Instruments::new(&reader()))
+                .prepare(score, anew)
+        })
     });
     let ui = window(system, settings, parse, prepare, Rc::new(Instant::now))?;
     let ran = ui.run();
@@ -367,10 +392,12 @@ pub(crate) fn window(
         prepare,
         output: system.output,
         sounding: system.sounding,
+        has_sound: false,
         awake: system.awake,
         kept_awake: false,
         light: system.light,
         sound: None,
+        tried: (0, 0, 0.0),
         player: Player::new(now),
         turned: None,
         view: kept::get(&settings, View::KEY),
@@ -478,6 +505,14 @@ pub(crate) fn window(
         }
     });
     ui.on_switch_editing(with(&state, &ui, editing::switch));
+    ui.on_write_note({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |key| {
+            if let (Ok(key), Some(ui)) = (u8::try_from(key), ui.upgrade()) {
+                editing::write(&state, &ui, key);
+            }
+        }
+    });
     ui.on_undo(with(&state, &ui, |s, ui| {
         editing::change(s, ui, Editor::undo);
     }));

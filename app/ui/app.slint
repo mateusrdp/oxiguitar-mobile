@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { Bar, Group, IconButton, Ink, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow } from "parts.slint";
+import { Bar, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip } from "parts.slint";
 
 export { Ink, Look }
 
@@ -126,6 +126,11 @@ export component AppWindow inherits Window {
     in property <Caret> caret;
     in property <bool> can-undo;
     in property <bool> can-redo;
+    // What can be written at the caret, and which of it is there, or -1.
+    in property <[int]> keys;
+    in property <int> key-here: -1;
+    // Whether what is above the bar for editing is there.
+    in-out property <bool> tools: true;
     // Nothing is changed while it plays or scrolls.
     property <bool> edits: root.editing && !root.playing && !root.scrolling;
 
@@ -163,6 +168,7 @@ export component AppWindow inherits Window {
     callback switch-metronome();
     callback change-speed(int);
     callback switch-editing();
+    callback write-note(int);
     callback undo();
     callback redo();
     // A point of the page was tapped, in the pixels of `cursor` and `live`.
@@ -205,7 +211,10 @@ export component AppWindow inherits Window {
     // practice, so that all the others stay where they are.
     property <int> pencil-at: 3;
     property <bool> second: !root.editing && ((root.beside == Row.screen && !root.screen-in) || (root.beside == Row.practice && !root.practice-in));
-    property <length> bars: root.has-document && root.bar ? (root.second ? 2 : 1) * Look.touch : 0px;
+    // The strip of frets, next to the bar.
+    property <bool> strip: root.editing && root.tools && root.keys.length > 0;
+    property <int> rows: 1 + (root.second ? 1 : 0) + (root.strip ? 1 : 0);
+    property <length> bars: root.has-document && root.bar ? root.rows * Look.touch : 0px;
     property <length> bar-width: root.wide ? root.bars : 0px;
     property <length> bar-height: root.wide ? 0px : root.bars;
 
@@ -499,7 +508,15 @@ export component AppWindow inherits Window {
                 on: root.beside == Row.practice;
                 clicked => { root.beside = root.beside == Row.practice ? Row.none : Row.practice; }
             }
-            IconButton {
+            if root.editing: IconButton {
+                x: bar.start-x + (root.count - 2) * bar.step-x;
+                y: bar.start-y + (root.count - 2) * bar.step-y;
+                icon: Icons.frets;
+                label: "Tools";
+                on: root.tools;
+                clicked => { root.tools = !root.tools; }
+            }
+            if !root.editing: IconButton {
                 x: bar.start-x + (root.count - 2) * bar.step-x;
                 y: bar.start-y + (root.count - 2) * bar.step-y;
                 icon: root.scrolling ? Icons.pause : Icons.scroll;
@@ -513,6 +530,33 @@ export component AppWindow inherits Window {
                 filled: !root.playing;
                 label: root.playing ? "Pause" : "Play";
                 clicked => { root.play(); }
+            }
+        }
+
+        if root.has-document && root.bar && root.strip: Bar {
+            wide: root.wide;
+            count: 2;
+            x: root.wide ? parent.width - 2 * Look.touch : 0px;
+            y: root.wide ? 0px : parent.height - 2 * Look.touch;
+            width: root.wide ? Look.touch : parent.width;
+            height: root.wide ? parent.height : Look.touch;
+
+            strip := Strip {
+                x: 0px;
+                y: 0px;
+                width: parent.width;
+                height: parent.height;
+                wide: root.wide;
+                count: root.keys.length;
+
+                for key[i] in root.keys: Key {
+                    x: root.wide ? 0px : i * Look.touch;
+                    y: root.wide ? i * Look.touch : 0px;
+                    number: key;
+                    on: key == root.key-here;
+                    enabled: root.edits;
+                    clicked => { root.write-note(key); }
+                }
             }
         }
 

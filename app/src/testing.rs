@@ -358,11 +358,12 @@ pub(crate) fn prepare() -> Prepare {
             }
         }
     }
-    Box::new(|score| {
+    Box::new(|score, anew| {
         let timeline = Timeline::new(score);
         let routes = vec![Some(Route { source: 0, slot: 0 }); score.tracks.len() * 2];
         Ok(Prepared {
-            sources: Sources::new(vec![Slot::new(Box::new(Clicks), vec![0], CAPACITY)]),
+            sources: anew
+                .then(|| Sources::new(vec![Slot::new(Box::new(Clicks), vec![0], CAPACITY)])),
             schedule: Schedule::new(&timeline, &routes, 1),
             timeline,
             silent: Vec::new(),

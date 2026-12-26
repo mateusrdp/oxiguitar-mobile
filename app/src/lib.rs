@@ -25,7 +25,7 @@ mod testing;
 mod touch;
 mod viewer;
 
-pub use document::{Document, Reader};
+pub use document::{Document, Instruments, Reader};
 pub use recent::File;
 pub use sound::{Fill, Lost, Output, Prepared, RATE};
 pub use touch::Touches;

@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
-use oxiguitar_mobile::{RATE, Reader};
+use oxiguitar_mobile::{Instruments, Prepared, RATE, Reader};
 use oxiguitar_model::Score;
 use oxiguitar_play::TrackMix;
 
@@ -53,6 +53,11 @@ fn reader() -> &'static Reader {
     })
 }
 
+/// A score ready to play, with instruments of its own.
+fn ready(score: &Score) -> Result<Prepared, String> {
+    Instruments::new(reader()).prepare(score, true)
+}
+
 /// A tenth of a second of silence, as a WAV file.
 fn silence() -> Vec<u8> {
     let bytes = 2 * RATE / 10;
@@ -74,11 +79,11 @@ fn silence() -> Vec<u8> {
 fn loudness(score: &Score, track: usize) -> f32 {
     let mut alone = score.clone();
     alone.tracks[track].mix.solo = true;
-    let ready = reader().prepare(&alone).expect("it is ready");
+    let ready = ready(&alone).expect("it is ready");
     assert!(ready.silent.is_empty(), "{:?}", ready.silent);
     let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
     control.set_schedule(Arc::new(ready.schedule));
-    control.set_sources(ready.sources);
+    control.set_sources(ready.sources.expect("new instruments"));
     for (t, track) in alone.tracks.iter().enumerate() {
         let mix = TrackMix {
             solo: track.mix.solo,
@@ -164,6 +169,33 @@ fn plays_an_sfz_instrument_where_it_is_picked() {
     assert_eq!(loudness(&score, 0), 0.0, "a nylon-string one: silence");
 }
 
+/// After a change the instruments stay, unless a track gets another one.
+#[test]
+fn an_edited_song_keeps_its_instruments() {
+    let bytes = std::fs::read(root().join("fixtures/band.mid")).unwrap();
+    let mut score = (*reader().read("band.mid", &bytes).unwrap().score).clone();
+    let mut instruments = Instruments::new(reader());
+    let first = instruments.prepare(&score, false).unwrap();
+    assert!(first.sources.is_some());
+    score.tracks[0].staves[0].bars[0].voices[0].beats.remove(0);
+    let edited = instruments.prepare(&score, false).unwrap();
+    assert!(edited.sources.is_none());
+    assert_eq!(
+        edited.timeline.notes.len() + 1,
+        first.timeline.notes.len(),
+        "with the notes as they now are"
+    );
+    assert!(instruments.prepare(&score, true).unwrap().sources.is_some());
+    score.tracks[0].instrument.midi_program = 24;
+    assert!(
+        instruments
+            .prepare(&score, false)
+            .unwrap()
+            .sources
+            .is_some()
+    );
+}
+
 #[test]
 fn a_file_with_the_wrong_name_still_opens() {
     let bytes = std::fs::read(root().join("fixtures/oxiguitar-test-song.gp5")).unwrap();
@@ -205,11 +237,11 @@ fn every_corpus_file_opens_and_plays() {
                 track.instrument.midi_program = 25;
             }
         }
-        let ready = reader().prepare(&score)?;
+        let ready = ready(&score)?;
         let first = ready.timeline.notes.first().map(|n| n.start);
         let (mut engine, mut control) = oxiguitar_play::engine(RATE, 512);
         control.set_schedule(Arc::new(ready.schedule));
-        control.set_sources(ready.sources);
+        control.set_sources(ready.sources.expect("new instruments"));
         if let Some(first) = first {
             control.play(first, false);
             // A song may fade in for a few bars.

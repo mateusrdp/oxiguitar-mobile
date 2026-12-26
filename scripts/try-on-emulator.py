@@ -32,7 +32,7 @@ SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fix
 # The buttons of the bar, those the pencil puts in it, and the two rows it
 # opens, in order, and their colour and height (app/ui).
 BUTTONS = ["hide", "files", "tracks", "edit", "screen", "practice", "scroll", "play"]
-EDITING = ["hide", "files", "tracks", "edit", "undo", "redo", "scroll", "play"]
+EDITING = ["hide", "files", "tracks", "edit", "undo", "redo", "tools", "play"]
 SCREEN = ["pages", "dark", "awake", "eink"]
 PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
@@ -284,6 +284,22 @@ def editing():
     tap(read.width / 2, read.height / 2)
     moved = cursor(shot("5-edit-moved"))
     expect("a tap moves the caret", caret and moved and moved[1] > caret[1])
+    before = shot("now")
+    # The fourth of the strip, which is above the bar.
+    fret = ((3.5 * LINE) * density(), bottom - 1.5 * LINE * density())
+    tap(*fret, wait=1)
+    expect("the note that is written is heard", has_output())
+    time.sleep(1)
+    written = shot("5-edit-written")
+    # What is lit on the strip changes too: only the page counts.
+    page = (0, before.height // 8, before.width, int(bottom - 2 * LINE * density()))
+    expect("a press on the strip writes a note", ImageChops.difference(before.crop(page), written.crop(page)).getbbox())
+    push("undo")
+    undone = shot("5-edit-undone")
+    expect("undo takes it back", not ImageChops.difference(before.crop(page), undone.crop(page)).getbbox())
+    push("tools")
+    expect("the strip can be put away", bar(shot("now"))[0] > bar(undone)[0] + LINE)
+    push("tools")
     push("edit")
     tap(read.width / 2, read.height / 4)
     expect("without the pencil a tap only moves the player", changed(read, shot("now")) < 0.01)
