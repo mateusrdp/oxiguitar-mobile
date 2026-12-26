@@ -302,6 +302,10 @@ def editing():
         return ImageChops.difference(a.crop(page), b.crop(page)).getbbox() is not None
 
     expect("a press on the strip writes a note", page_differs(before, written))
+    # The notes ring for 2.5 s, and the output closes.
+    time.sleep(5)
+    idle = busy(3)
+    expect(f"and the app then sleeps ({idle})", idle < 10)
     push("undo")
     undone = shot("5-edit-undone")
     expect("undo takes it back", not page_differs(before, undone))
@@ -769,9 +773,10 @@ def main():
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
-    editing()
+    # Before anything has sounded.
     scrolling()
     eink()
+    editing()
     screen()
     playing()
 
