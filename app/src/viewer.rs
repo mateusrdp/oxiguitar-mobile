@@ -4,6 +4,7 @@
 //! The window's side: the open file, what is in sight and the tiles it needs.
 
 mod playing;
+mod still;
 
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -19,14 +20,16 @@ use slint::{Color, ComponentHandle, Image, ModelRc, SharedString, VecModel};
 
 use crate::canvas::{Sheets, TILE};
 use crate::document::{Document, Reader};
-use crate::kept::{self, View};
-use crate::page::{self, Ask, Shape, Tell};
+use crate::kept::{self, Ink, View};
+use crate::page::{self, Ask, Colours, Shape, Tell};
 use crate::place::{self, Place};
 use crate::player::{Now, Player};
 use crate::recent::{File, Recent};
 use crate::sound::{Output, Prepare, Sound};
 use crate::sounds;
-use crate::ui::{AppWindow, Panel, Paper, Tile};
+use crate::ui::{AppWindow, Ink as LookInk, Look, Panel, Paper, Tile};
+
+use still::{Canvas, Still};
 
 /// Logical pixels per point of the vertical layout at 100 %: a phone is held closer than a desktop's
 /// screen, so less than the desktop's 4/3.
@@ -62,6 +65,9 @@ pub struct System {
     /// The screen stays on, touched or not (`true`), or turns off when the
     /// system would have it so. Only while the app is in front.
     pub awake: Box<dyn Fn(bool)>,
+    /// What is behind the system's own bars is now light (`true`) or dark, as
+    /// it is at first, for the signs it draws there.
+    pub light: Box<dyn Fn(bool)>,
     /// Asks the user for a sound set, a folder (`true`) or a file, and copies
     /// it into an empty folder. It says so through [`adding`] and
     /// [`sounds_added`].
@@ -138,10 +144,7 @@ pub fn sounds_added(name: Result<String, String>) {
 /// another word: stops the sound and remembers where the song is. Called on
 /// the window's thread.
 pub fn leaving() {
-    let here = HERE.with_borrow(Clone::clone);
-    if let Some((state, ui)) = here
-        && let Some(ui) = ui.upgrade()
-    {
+    if let Some((state, ui)) = here() {
         playing::close(&state, &ui);
         leave_song(&state, &ui);
     }
@@ -164,6 +167,7 @@ struct State {
     awake: Box<dyn Fn(bool)>,
     /// What `awake` was last told.
     kept_awake: bool,
+    light: Box<dyn Fn(bool)>,
     sound: Option<Sound>,
     player: Player,
     /// Where the page was last left for the cursor to be in sight, and the
@@ -198,6 +202,8 @@ struct State {
     shown: Rc<VecModel<Tile>>,
     /// The tiles asked for that haven't come.
     missing: Vec<(u32, u32)>,
+    /// What an eInk screen needs besides.
+    still: Still,
     /// The newest file being opened: an older one that takes longer to read
     /// doesn't replace it.
     opening: u64,
@@ -233,6 +239,31 @@ impl State {
         }
     }
 
+    /// Whether the screen is eInk, by the user's word.
+    fn is_still(&self) -> bool {
+        self.view.ink != Ink::Off
+    }
+
+    fn colours(&self) -> Colours {
+        Colours {
+            dark: self.view.dark,
+            ink: self.view.ink,
+        }
+    }
+
+    /// Asks for tiles of the page there is, instead of those asked for before.
+    fn ask_for(&mut self, tiles: Vec<(u32, u32)>) {
+        self.missing.clone_from(&tiles);
+        // It fails only once the page's thread has ended, with the app.
+        let _ = self.page.send(Ask::Tiles {
+            id: self.made,
+            drawing: self.drawing,
+            scale: self.scale,
+            colours: self.colours(),
+            tiles,
+        });
+    }
+
     /// Whether the newest engraving asked for is there.
     fn is_made(&self) -> bool {
         self.made == self.asked.0
@@ -246,14 +277,17 @@ thread_local! {
     static HERE: RefCell<Option<(Shared, slint::Weak<AppWindow>)>> = const { RefCell::new(None) };
 }
 
+/// The window and its state, on its thread, while there is one.
+fn here() -> Option<(Shared, AppWindow)> {
+    let (state, ui) = HERE.with_borrow(Clone::clone)?;
+    Some((state, ui.upgrade()?))
+}
+
 /// Runs `f` on the window's thread, if there is a window.
 fn on_window(f: impl FnOnce(&Shared, &AppWindow) + Send + 'static) {
     // It fails only while no window's loop runs, when there is nobody to tell.
     let _ = slint::invoke_from_event_loop(move || {
-        let here = HERE.with_borrow(Clone::clone);
-        if let Some((state, ui)) = here
-            && let Some(ui) = ui.upgrade()
-        {
+        if let Some((state, ui)) = here() {
             f(&state, &ui);
         }
     });
@@ -302,6 +336,7 @@ pub(crate) fn window(
         sounding: system.sounding,
         awake: system.awake,
         kept_awake: false,
+        light: system.light,
         sound: None,
         player: Player::new(now),
         turned: None,
@@ -322,6 +357,7 @@ pub(crate) fn window(
         tiles: Vec::new(),
         shown: Rc::default(),
         missing: Vec::new(),
+        still: Still::default(),
         opening: 0,
         said: SharedString::new(),
     }));
@@ -403,11 +439,27 @@ pub(crate) fn window(
             lay_out(s, ui);
         }
     }));
-    ui.on_pinched(with(&state, &ui, |s, ui| {
-        change_view(s, ui, |s| {
-            let zoom = (*s.zoom() * ui.get_live()).clamp(*ZOOM.start(), *ZOOM.end());
-            *s.zoom() = zoom;
-        });
+    ui.on_pinched({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |by| {
+            if let Some(ui) = ui.upgrade() {
+                change_view(&state, &ui, |s| {
+                    let zoom = (*s.zoom() * by).clamp(*ZOOM.start(), *ZOOM.end());
+                    *s.zoom() = zoom;
+                });
+            }
+        }
+    });
+    ui.on_turned({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |x, y| {
+            if let Some(ui) = ui.upgrade() {
+                still::turned(&state, &ui, (x, y));
+            }
+        }
+    });
+    ui.on_switch_ink(with(&state, &ui, |s, ui| {
+        change_view(s, ui, |s| s.view.ink = s.view.ink.next());
     }));
     ui.on_switch_pages(with(&state, &ui, |s, ui| {
         change_view(s, ui, |s| s.view.pages = !s.view.pages);
@@ -686,7 +738,16 @@ fn change_view(state: &Shared, ui: &AppWindow, change: impl FnOnce(&mut State)) 
 
 /// Tells the window what of the view it shows itself.
 fn show_view(s: &State, ui: &AppWindow) {
-    let paper = page::theme(s.view.dark).page;
+    let paper = s.colours().theme().page;
+    let look = ui.global::<Look<'_>>();
+    look.set_dark(s.view.dark);
+    look.set_ink(match s.view.ink {
+        Ink::Off => LookInk::Off,
+        Ink::Colour => LookInk::Colour,
+        Ink::Mono => LookInk::Mono,
+    });
+    // Behind them is the bars' colour, which only an eInk page shares.
+    (s.light)(s.is_still() && !s.view.dark);
     ui.set_pages(s.view.pages);
     ui.set_dark(s.view.dark);
     ui.set_awake(s.view.awake);
@@ -708,10 +769,11 @@ fn keep_awake(s: &mut State) {
 /// on its way, the place it is for stays.
 fn note_place(state: &Shared, ui: &AppWindow) {
     let mut s = state.borrow_mut();
-    let moved = ui.get_view_y() != s.kept_y;
+    let y = still::sight(&s, ui).1;
+    let moved = y != s.kept_y;
     if s.document.is_some() && s.is_made() && s.size.0 > 0.0 && moved {
         let px = s.px(s.size.0) * ui.get_live();
-        s.place = place::at(&s.hits, &s.sheets.rects, -ui.get_view_y() / px);
+        s.place = place::at(&s.hits, &s.sheets.rects, -y / px);
     }
 }
 
@@ -760,13 +822,11 @@ fn lay_out(state: &Shared, ui: &AppWindow) {
 /// Draws the engraved page again, at the zoom and in the colours of the view,
 /// from the place in the song that was in sight.
 fn draw(state: &Shared, ui: &AppWindow) {
-    let (x, y) = {
+    let (canvas, (x, y)) = {
         let mut s = state.borrow_mut();
         let px = s.px(s.size.0);
         s.drawing += 1;
         s.scale = px * ui.window().scale_factor();
-        s.tiles.clear();
-        s.shown.clear();
         s.missing.clear();
         // As far right as before: at the same zoom, or, after a pinch, what
         // was between the fingers.
@@ -784,21 +844,35 @@ fn draw(state: &Shared, ui: &AppWindow) {
                 height: r.height * px,
             })
             .collect();
-        ui.set_papers(ModelRc::new(VecModel::from(papers)));
-        ui.set_live(1.0);
-        ui.set_canvas_width(width * px);
-        ui.set_canvas_height(height * px);
+        let canvas = Canvas {
+            papers,
+            width: width * px,
+            height: height * px,
+        };
         let y = place::y_of(&s.hits, &s.sheets.rects, s.place) * px;
         let most = |canvas: f32, view: f32| (canvas - view).max(0.0);
-        (
+        let at = (
             x.clamp(-most(width * px, s.size.0), 0.0),
             -y.clamp(0.0, most(height * px, ui.get_view_height())),
-        )
+        );
+        s.kept_y = at.1;
+        (canvas, at)
     };
+    if state.borrow().is_still() {
+        state.borrow_mut().still.draw(canvas, (x, y));
+        still::update(state, ui);
+        return;
+    }
+    {
+        let mut s = state.borrow_mut();
+        s.still = Still::default();
+        s.tiles.clear();
+        s.shown.clear();
+    }
+    canvas.show(ui);
     // These call `view-changed`, so the state has to be free.
     ui.set_view_x(x);
     ui.set_view_y(y);
-    state.borrow_mut().kept_y = y;
     playing::show_cursor(&state.borrow(), ui);
     playing::show_controls(&state.borrow(), ui);
     ask_tiles(state, ui);
@@ -807,6 +881,10 @@ fn draw(state: &Shared, ui: &AppWindow) {
 /// Asks for the tiles in sight and just beyond that aren't there, and lets go
 /// of those far away.
 fn ask_tiles(state: &Shared, ui: &AppWindow) {
+    if state.borrow().is_still() {
+        still::update(state, ui);
+        return;
+    }
     let mut s = state.borrow_mut();
     // Tiles of a page that is about to be replaced are nobody's.
     if s.document.is_none() || !s.is_made() {
@@ -835,14 +913,7 @@ fn ask_tiles(state: &Shared, ui: &AppWindow) {
     if missing.is_empty() || missing.iter().all(|t| s.missing.contains(t)) {
         return;
     }
-    s.missing.clone_from(&missing);
-    let _ = s.page.send(Ask::Tiles {
-        id: s.made,
-        drawing: s.drawing,
-        scale,
-        dark: s.view.dark,
-        tiles: missing,
-    });
+    s.ask_for(missing);
 }
 
 fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
@@ -866,20 +937,27 @@ fn page_told(state: &Shared, ui: &AppWindow, told: Tell) {
             pixels,
         } => {
             let mut s = state.borrow_mut();
-            if drawing != s.drawing || s.tiles.contains(&at) {
+            if drawing != s.drawing {
                 return;
             }
             let size = TILE as f32 / ui.window().scale_factor();
             s.missing.retain(|t| *t != at);
-            s.tiles.push(at);
-            // One more at the end: the others keep their pictures in the
-            // graphics memory.
-            s.shown.push(Tile {
+            let tile = Tile {
                 x: at.0 as f32 * size,
                 y: at.1 as f32 * size,
                 size,
                 image: Image::from_rgba8_premultiplied(pixels),
-            });
+            };
+            if s.is_still() {
+                s.still.hold(at, tile);
+                drop(s);
+                still::settle(state, ui);
+            } else if !s.tiles.contains(&at) {
+                s.tiles.push(at);
+                // One more at the end: the others keep their pictures in the
+                // graphics memory.
+                s.shown.push(tile);
+            }
         }
     }
 }
@@ -902,7 +980,8 @@ mod tests {
     fn is_drawn(ui: &AppWindow) -> bool {
         let (s, _) = HERE.with_borrow(Clone::clone).unwrap();
         let s = s.borrow();
-        s.is_made() && !s.tiles.is_empty() && s.missing.is_empty() && ui.get_live() == 1.0
+        let there = !s.tiles.is_empty() && s.missing.is_empty() && !s.still.is_outdated();
+        s.is_made() && there && ui.get_live() == 1.0
     }
 
     /// The tracks on the page.
@@ -1009,7 +1088,7 @@ mod tests {
             }
             let app = App::new(&data);
             assert!(app.ui.get_dark() && app.ui.get_pages());
-            let paper = page::theme(true).page;
+            let paper = oxiguitar_display::Theme::DARK.page;
             assert_eq!(
                 app.ui.get_paper_colour(),
                 Color::from_rgb_u8(paper.r, paper.g, paper.b)
@@ -1165,6 +1244,203 @@ mod tests {
             };
             assert_eq!(copy(1), b"changed since", "read again");
             assert_eq!(copy(0), b"gone.gp", "from its copy");
+        });
+    }
+
+    /// Opens a song with the eInk mode in colour, or else in black on white.
+    fn on_eink(name: &'static str, song: &str, colour: bool) -> App {
+        let app = App::new(&folder(name));
+        app.open(song);
+        app.press("Screen");
+        app.press("eInk");
+        if !colour {
+            app.press("eInk");
+        }
+        app.until("the song is drawn", is_drawn);
+        app
+    }
+
+    /// Everything of the page that the window draws.
+    fn picture(ui: &AppWindow) -> impl PartialEq + std::fmt::Debug + use<> {
+        let tiles: Vec<_> = ui.get_tiles().iter().map(|t| (t.x, t.y)).collect();
+        let place = (ui.get_view_x(), ui.get_view_y(), ui.get_live());
+        (place, tiles, ui.get_cursor(), ui.get_canvas_height())
+    }
+
+    #[test]
+    fn an_eink_page_turns_at_once_when_the_finger_lifts() {
+        use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
+        on_window_thread(|| {
+            let app = on_eink("eink-turns", "song.gp", true);
+            let drag = |by: f32| {
+                let before = picture(&app.ui);
+                app.touch(0, 200.0, 400.0, Started);
+                for step in 1..=10 {
+                    app.touch(0, 200.0, 400.0 + by * step as f32 / 10.0, Moved);
+                    app.wait(10);
+                    assert_eq!(picture(&app.ui), before, "it waits for the finger");
+                }
+                app.touch(0, 200.0, 400.0 + by, Ended);
+                // The next screen was drawn before: no wait, and no fling.
+                let there = picture(&app.ui);
+                assert_ne!(there, before);
+                app.wait(300);
+                assert_eq!(picture(&app.ui), there, "nothing moves by itself");
+                assert!(!app.ui.window().has_active_animations());
+                assert!(!app.ui.get_cursor().shown, "a drag is no tap");
+            };
+            let tall = app.ui.get_view_height();
+            app.until("the next screen is there", is_drawn);
+            drag(-150.0);
+            let first = -app.ui.get_view_y();
+            assert!(
+                first > tall * 0.6 && first < tall,
+                "one line stays: {first}"
+            );
+            // The line at the top is the one a loop starts as.
+            app.press("Practice");
+            app.press("Loop");
+            let looped = app.ui.get_loop().row_data(0).unwrap();
+            assert!(looped.y >= first && looped.y < first + looped.height);
+            app.press("Loop");
+            app.press("Screen");
+            app.until("the next screen is there", is_drawn);
+            drag(-30.0);
+            let second = -app.ui.get_view_y();
+            assert!(second - first > tall * 0.6, "a short drag is a page too");
+            app.until("the last screen is there", is_drawn);
+            drag(100.0);
+            assert_eq!(-app.ui.get_view_y(), first);
+            // Only what is seen is in the window.
+            for tile in app.ui.get_tiles().iter() {
+                assert!(tile.y < first + tall && tile.y + tile.size > first);
+            }
+        });
+    }
+
+    #[test]
+    fn an_eink_page_zooms_once_the_fingers_lift() {
+        use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
+        on_window_thread(|| {
+            let app = on_eink("eink-pinch", "song.gp", true);
+            let before = picture(&app.ui);
+            let fingers = |apart: f32| [(0, 300.0 - apart), (1, 300.0 + apart)];
+            for (id, y) in fingers(50.0) {
+                app.touch(id, 200.0, y, Started);
+            }
+            for step in 1..10 {
+                for (id, y) in fingers(50.0 + 10.0 * step as f32) {
+                    app.touch(id, 200.0, y, Moved);
+                }
+                app.wait(10);
+                assert_eq!(picture(&app.ui), before);
+            }
+            for (id, y) in fingers(140.0) {
+                app.touch(id, 200.0, y, Ended);
+            }
+            // Until the whole new page is drawn it is the old one.
+            let seen = Rc::new(RefCell::new(Vec::new()));
+            app.until("the page is drawn again", {
+                let seen = seen.clone();
+                move |ui| {
+                    let now = format!("{:?}", picture(ui));
+                    if seen.borrow().last() != Some(&now) {
+                        seen.borrow_mut().push(now);
+                    }
+                    is_drawn(ui) && seen.borrow().len() > 1
+                }
+            });
+            assert_eq!(seen.borrow().len(), 2, "one change: {seen:#?}");
+            let zoom = here().unwrap().0.borrow().view.zoom;
+            assert!(zoom > 1.5, "{zoom}");
+        });
+    }
+
+    #[test]
+    fn an_eink_page_follows_the_song_line_by_line_and_sleeps_between() {
+        on_window_thread(|| {
+            for button in ["Scroll", "Play"] {
+                let app = on_eink("eink-follows", "fast.gp", button == "Play");
+                app.press("Screen");
+                app.until("the row is gone", is_drawn);
+                app.ui.invoke_change_speed(200);
+                app.press(button);
+                if button == "Play" {
+                    app.speaker.until_open(true);
+                }
+                let first = app.ui.get_cursor();
+                assert!(first.shown && first.beat_width == 0.0, "only the line");
+                let lines = Rc::new(RefCell::new(vec![first.top]));
+                app.until("it has gone down a screen", {
+                    let (lines, speaker) = (lines.clone(), app.speaker.clone());
+                    move |ui| {
+                        assert!(!ui.window().has_active_animations(), "it sleeps");
+                        if ui.get_playing() {
+                            speaker.play(0.005);
+                        }
+                        let (c, y) = (ui.get_cursor(), -ui.get_view_y());
+                        if *lines.borrow().last().unwrap() != c.top {
+                            lines.borrow_mut().push(c.top);
+                            // The next line is there to read ahead.
+                            assert!(c.top >= y, "{} {y}", c.top);
+                            assert!(c.top + 2.0 * c.height < y + ui.get_view_height());
+                        }
+                        y > ui.get_view_height()
+                    }
+                });
+                // Every line, in order: none was slept through.
+                let lines = lines.borrow();
+                let step = lines[2] - lines[1];
+                assert!(lines.len() > 8, "{lines:?}");
+                for two in lines.windows(2).skip(1) {
+                    assert!((two[1] - two[0] - step).abs() < 1.0, "{lines:?}");
+                }
+                app.press(if button == "Play" {
+                    "Pause"
+                } else {
+                    "Stop scrolling"
+                });
+                let paused = picture(&app.ui);
+                assert!(app.ui.get_cursor().beat_width > 0.0, "where it goes on");
+                app.wait(600);
+                assert_eq!(picture(&app.ui), paused, "nothing is due any more");
+            }
+        });
+    }
+
+    #[test]
+    fn the_eink_mode_goes_off_again_and_is_remembered() {
+        on_window_thread(|| {
+            let data = folder("eink-off");
+            {
+                let app = App::new(&data);
+                app.open("song.gp");
+                app.press("Screen");
+                app.press("eInk");
+            }
+            let app = App::new(&data);
+            app.until("the song is back", is_drawn);
+            assert!(app.ui.global::<Look<'_>>().get_ink() == LookInk::Colour);
+            assert!(app.light.get(), "behind the system's bars");
+            app.press("Screen");
+            app.press("eInk");
+            assert!(app.ui.global::<Look<'_>>().get_ink() == LookInk::Mono);
+            app.press("Dark page");
+            assert!(!app.light.get());
+            app.press("Dark page");
+            // While it goes on: the cursor then moves by the frame again.
+            app.press("Scroll");
+            app.press("eInk");
+            assert!(app.ui.global::<Look<'_>>().get_ink() == LookInk::Off);
+            assert!(!app.light.get());
+            app.until("the page is drawn again", is_drawn);
+            let start = app.ui.get_cursor();
+            app.pass(0.5);
+            assert!(app.ui.get_cursor().x > start.x);
+            // And the page scrolls under the finger.
+            app.ui.set_view_y(-333.0);
+            app.until("its tiles are there", is_drawn);
+            assert_eq!(app.ui.get_view_y(), -333.0);
         });
     }
 

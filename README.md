@@ -1,9 +1,11 @@
 # oxiguitar-mobile
 
 OxiGuitar for Android, and later for iOS: a viewer and a basic player for
-Guitar Pro and MIDI files. An editor comes next.
+Guitar Pro and MIDI files, made for reading on stage: the page scrolls by itself,
+the screen stays on, several tracks can be seen at once, and there is a mode for
+eInk tablets. An editor comes next.
 
-![A song that plays in a loop, the list of tracks, and the sound sets](docs/images/app.png)
+![A song that plays in a loop, two tracks at once, and the mode for eInk screens](docs/images/app.png)
 
 Part of [OxiGuitar](https://github.com/mateusrdp/oxiguitar), a free, open-source
 guitar tablature and score viewer, editor and player for Windows, macOS and

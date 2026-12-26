@@ -2,7 +2,9 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { Bar, IconButton, Lines, Look, LoopEnd, Sheet, SoundLine, SoundRow } from "parts.slint";
+import { Bar, IconButton, Ink, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow } from "parts.slint";
+
+export { Ink, Look }
 
 // One tile of the page, in logical pixels at the zoom it was drawn for.
 export struct Tile {
@@ -21,7 +23,8 @@ export struct Paper {
 }
 
 // Where the sound is, in the same pixels: a line through its line of music,
-// and the beat being heard.
+// and the beat being heard. On an eInk screen only the line of music, while it
+// goes on.
 export struct Cursor {
     shown: bool,
     x: length,
@@ -116,13 +119,17 @@ export component AppWindow inherits Window {
     callback reopen(int);
     callback view-changed();
     callback resized();
-    callback pinched();
+    // Two fingers that moved apart, or together, this much were lifted.
+    callback pinched(float);
+    // On an eInk screen: one finger that moved this far was lifted.
+    callback turned(length, length);
     // One track alone, or one more or fewer with the others.
     callback choose-track(int);
     callback mark-track(int);
     callback switch-pages();
     callback switch-dark();
     callback switch-awake();
+    callback switch-ink();
     callback play();
     callback scroll();
     // A set was picked, or no longer, for one of its kinds, in their order.
@@ -146,8 +153,12 @@ export component AppWindow inherits Window {
     changed panel => { root.covered(self.panel != Panel.none); }
 
     // Moves with every frame the screen shows, and only while something does.
-    property <duration> tick: root.playing || root.scrolling ? animation-tick() : 0ms;
+    // Never on an eInk screen, which sleeps from one line of music to the next.
+    property <duration> tick: !Look.still && (root.playing || root.scrolling) ? animation-tick() : 0ms;
     changed tick => { root.frame(); }
+
+    // Whether only the line of music is told, not the beat.
+    property <bool> by-line: Look.still && (root.playing || root.scrolling);
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
     // right of a wide one, whose height is worth more.
@@ -184,70 +195,109 @@ export component AppWindow inherits Window {
                     self.at-y = self.center.y;
                 }
                 updated => {
+                    // An eInk screen shows it once, when the fingers lift.
+                    if (Look.still) {
+                        return;
+                    }
                     root.live = self.from * self.scale;
                     // What was under the fingers stays under them.
                     page.content-x = self.center.x - (self.at-x - self.start-x) * self.scale;
                     page.content-y = self.center.y - (self.at-y - self.start-y) * self.scale;
                 }
-                ended => { root.pinched(); }
+                ended => { root.pinched(Look.still ? self.scale : root.live); }
 
-                page := Flickable {
-                    // A page narrower than the screen is in its middle.
-                    property <length> left: max(0px, (self.width - root.canvas-width * root.live) / 2);
+                swipe := SwipeGestureHandler {
+                    enabled: Look.still;
+                    handle-swipe-up: true;
+                    handle-swipe-down: true;
+                    handle-swipe-left: true;
+                    handle-swipe-right: true;
+                    swiped => {
+                        root.turned(self.current-position.x - self.pressed-position.x, self.current-position.y - self.pressed-position.y);
+                    }
 
-                    content-width: max(self.width, root.canvas-width * root.live);
-                    content-height: max(self.height, root.canvas-height * root.live);
-                    changed content-x => { root.view-changed(); }
-                    changed content-y => { root.view-changed(); }
-                    changed width => { root.resized(); }
-                    changed height => { root.resized(); }
+                    page := Flickable {
+                        interactive: !Look.still;
+                        // A page narrower than the screen is in its middle.
+                        property <length> left: max(0px, (self.width - root.canvas-width * root.live) / 2);
 
-                    TouchArea {
-                        clicked => {
-                            root.tapped(self.mouse-x - page.left, self.mouse-y);
+                        content-width: max(self.width, root.canvas-width * root.live);
+                        content-height: max(self.height, root.canvas-height * root.live);
+                        changed content-x => { root.view-changed(); }
+                        changed content-y => { root.view-changed(); }
+                        changed width => { root.resized(); }
+                        changed height => { root.resized(); }
+
+                        TouchArea {
+                            clicked => {
+                                root.tapped(self.mouse-x - page.left, self.mouse-y);
+                            }
                         }
-                    }
 
-                    for p in root.papers: Rectangle {
-                        x: page.left;
-                        y: p.y * root.live;
-                        width: p.width * root.live;
-                        height: p.height * root.live;
-                        background: root.paper-colour;
-                    }
+                        for p in root.papers: Rectangle {
+                            x: page.left;
+                            y: p.y * root.live;
+                            width: p.width * root.live;
+                            height: p.height * root.live;
+                            background: root.paper-colour;
+                        }
 
-                    // On whole pixels of the screen, or the notes blur and
-                    // the tiles' edges show.
-                    for t in root.tiles: Image {
-                        x: round((page.left + t.x * root.live + page.content-x) / 1phx) * 1phx - page.content-x;
-                        y: round((t.y * root.live + page.content-y) / 1phx) * 1phx - page.content-y;
-                        width: t.size * root.live;
-                        height: t.size * root.live;
-                        source: t.image;
-                    }
+                        // On whole pixels of the screen, or the notes blur and
+                        // the tiles' edges show.
+                        for t in root.tiles: Image {
+                            x: round((page.left + t.x * root.live + page.content-x) / 1phx) * 1phx - page.content-x;
+                            y: round((t.y * root.live + page.content-y) / 1phx) * 1phx - page.content-y;
+                            width: t.size * root.live;
+                            height: t.size * root.live;
+                            source: t.image;
+                        }
 
-                    for l in root.loop: Rectangle {
-                        x: page.left + l.x * root.live;
-                        y: l.y * root.live;
-                        width: l.width * root.live;
-                        height: l.height * root.live;
-                        background: Look.loop.with-alpha(0.14);
-                    }
+                        // On an eInk screen nothing else tells a sheet from the
+                        // next.
+                        for p in Look.still && root.pages ? root.papers : []: Rectangle {
+                            x: page.left;
+                            y: p.y * root.live;
+                            width: p.width * root.live;
+                            height: p.height * root.live;
+                            border-width: Look.edge;
+                            border-color: Look.text;
+                        }
 
-                    if root.cursor.shown: Rectangle {
-                        x: page.left + root.cursor.beat-x * root.live;
-                        y: root.cursor.top * root.live;
-                        width: root.cursor.beat-width * root.live;
-                        height: root.cursor.height * root.live;
-                        border-radius: 2px;
-                        background: Look.cursor.with-alpha(0.15);
-                    }
-                    if root.cursor.shown: Rectangle {
-                        x: page.left + root.cursor.x * root.live - 1px;
-                        y: root.cursor.top * root.live;
-                        width: 2px;
-                        height: root.cursor.height * root.live;
-                        background: Look.cursor;
+                        for l in root.loop: Rectangle {
+                            x: page.left + l.x * root.live;
+                            y: l.y * root.live;
+                            width: l.width * root.live;
+                            height: l.height * root.live;
+                            background: Look.still ? transparent : Look.loop.with-alpha(0.14);
+                            border-width: Look.edge;
+                            border-color: Look.loop;
+                        }
+
+                        if root.cursor.shown && !root.by-line: Rectangle {
+                            x: page.left + root.cursor.beat-x * root.live;
+                            y: root.cursor.top * root.live;
+                            width: root.cursor.beat-width * root.live;
+                            height: root.cursor.height * root.live;
+                            border-radius: 2px;
+                            background: Look.still ? transparent : Look.cursor.with-alpha(0.15);
+                            border-width: Look.edge;
+                            border-color: Look.cursor;
+                        }
+                        if root.cursor.shown && !Look.still: Rectangle {
+                            x: page.left + root.cursor.x * root.live - 1px;
+                            y: root.cursor.top * root.live;
+                            width: 2px;
+                            height: root.cursor.height * root.live;
+                            background: Look.cursor;
+                        }
+                        // At the screen's edge, beside the whole line of music.
+                        if root.cursor.shown && root.by-line: Rectangle {
+                            x: -page.content-x;
+                            y: root.cursor.top * root.live;
+                            width: 6px;
+                            height: root.cursor.height * root.live;
+                            background: Look.cursor;
+                        }
                     }
                 }
             }
@@ -302,7 +352,9 @@ export component AppWindow inherits Window {
             // Where the one that hid it was.
             x: root.wide ? parent.width - self.width : 0px;
             y: root.wide ? 0px : parent.height - self.height;
-            background: #2b2c30a0;
+            background: Look.still ? Look.bar : #2b2c30a0;
+            border-width: Look.edge;
+            border-color: Look.text;
             icon: root.wide ? Icons.left : Icons.up;
             label: "Show the buttons";
             clicked => { root.bar = true; }
@@ -377,7 +429,7 @@ export component AppWindow inherits Window {
 
         if root.has-document && root.bar && root.beside == Row.screen: screen := Bar {
             wide: root.wide;
-            count: 3;
+            count: 4;
             x: root.wide ? view.width : 0px;
             y: root.wide ? 0px : view.height;
             width: root.wide ? Look.touch : parent.width;
@@ -406,6 +458,14 @@ export component AppWindow inherits Window {
                 label: "Keep the screen on";
                 on: root.awake;
                 clicked => { root.switch-awake(); }
+            }
+            IconButton {
+                x: 3 * screen.step-x;
+                y: 3 * screen.step-y;
+                icon: Look.ink == Ink.colour ? Icons.ink-colour : Look.ink == Ink.mono ? Icons.ink-mono : Icons.ink-off;
+                label: "eInk";
+                on: Look.still;
+                clicked => { root.switch-ink(); }
             }
         }
 
@@ -545,10 +605,11 @@ export component AppWindow inherits Window {
             room-height: view.height;
             wanted: root.sounds.length * SoundLine.tall + Look.touch;
 
-            Flickable {
+            Roll {
                 y: 0px;
                 height: parent.height - Look.touch;
                 content-height: root.sounds.length * SoundLine.tall;
+                step: SoundLine.tall;
 
                 for set[i] in root.sounds: SoundRow {
                     y: i * SoundLine.tall;
@@ -585,13 +646,15 @@ export component AppWindow inherits Window {
             y: view.height - self.height - 16px;
             width: view.width - 32px;
             height: words.preferred-height + 24px;
-            background: #3c4043;
+            background: Look.note;
+            border-width: Look.edge;
+            border-color: Look.text;
             border-radius: 8px;
             words := Text {
                 x: 16px;
                 width: parent.width - 32px;
                 text: root.message;
-                color: white;
+                color: Look.still ? Look.text : white;
                 font-size: 14px;
                 wrap: word-wrap;
             }

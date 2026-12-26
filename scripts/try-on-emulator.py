@@ -32,7 +32,7 @@ SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fix
 # The buttons of the bar and of the two rows it opens, in order, and their
 # colour and height (app/ui).
 BUTTONS = ["hide", "files", "tracks", "screen", "practice", "scroll", "play"]
-SCREEN = ["pages", "dark", "awake"]
+SCREEN = ["pages", "dark", "awake", "eink"]
 PRACTICE = ["loop", "count-in", "metronome", "slower", "speed", "faster", "sounds"]
 BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
@@ -40,6 +40,9 @@ LINE = 52
 
 apk, out = sys.argv[1], Path(sys.argv[2])
 failures = []
+# How far down the bar of an upright phone ends, once it was seen: in the eInk
+# mode it has no colour to be found by.
+bottom = None
 
 
 def adb(*args, timeout=60, check=False):
@@ -109,6 +112,15 @@ def bar(image):
     return (rows[0], rows[-1]) if rows else None
 
 
+def is_plain(image):
+    """Whether everything of the app is black, white or the grey between them."""
+    # Without what Android draws at the top and the bottom.
+    app = image.crop((0, image.height // 12, image.width, image.height * 11 // 12))
+    red, green, blue = app.split()
+    colour = ImageChops.lighter(ImageChops.difference(red, green), ImageChops.difference(green, blue))
+    return sum(colour.histogram()[8:]) == 0 and page_part(app) > 0.4
+
+
 def tap(x, y, wait=2):
     shell(f"input tap {x:.0f} {y:.0f}")
     time.sleep(wait)
@@ -116,17 +128,20 @@ def tap(x, y, wait=2):
 
 def push(button):
     """Press a button of the bar of an upright phone, or of the one above it."""
+    global bottom
     buttons = next(b for b in (BUTTONS, SCREEN, PRACTICE) if button in b)
     screen = shot("now")
     at = bar(screen)
-    if at is None:
+    if at:
+        bottom = at[1]
+    elif not is_plain(screen):
         expect(f"the bar is there, to press {button}", False)
         return
     half = LINE / 2 * density()
     step = (screen.width - 2 * half) / (len(buttons) - 1)
     # A sheet over the bar has its colour: the buttons are the last line.
     line = 1 if buttons is BUTTONS else 3
-    tap(half + buttons.index(button) * step, at[1] - line * half)
+    tap(half + buttons.index(button) * step, bottom - line * half)
 
 
 def density():
@@ -338,6 +353,65 @@ def scrolling():
     expect("leaves the sound to other apps", not has_focus())
     push("scroll")
     expect("the same button stops it", stands_still())
+
+
+def busy(seconds):
+    """How long the app's threads ran in that time, in hundredths of a second."""
+    times = "cut -d' ' -f14,15 /proc/$(pidof %s)/stat" % APP
+    first, last = (sum(map(int, t.split())) for t in shell(f"{times}; echo /; sleep {seconds}; {times}").split("/"))
+    return last - first
+
+
+def mark(image):
+    """Where the line of music that is marked is on an eInk screen: its top."""
+    column = [image.getpixel((4, y)) == (0, 0, 0) for y in range(image.height * 3 // 4)]
+    tall = int(30 * density())
+    return next((y for y in range(len(column) - tall) if all(column[y:y + tall])), None)
+
+
+def eink():
+    """The eInk mode: it draws only what changes, and then sleeps."""
+    expect("opens a song for the eInk mode", hand_over("band.mid"))
+    time.sleep(2)
+    push("scroll")
+    moving = busy(4)
+    push("scroll")
+    push("screen")
+    push("eink")
+    colour = shot("5-eink-colour")
+    expect("has an eInk mode in colour", bar(colour) is None and page_part(colour) > 0.5)
+    # Its button again, for black on white: `push` finds no bar in colour.
+    tap(colour.width - LINE / 2 * density(), bottom - 1.5 * LINE * density())
+    mono = shot("5-eink-mono")
+    expect("has an eInk mode in black on white", is_plain(mono))
+    for where, top, end in (("clock", 0, 24), ("way back", mono.height / density() - 20, mono.height / density())):
+        strip = mono.crop((0, int(top * density()), mono.width, int(end * density()))).convert("L")
+        expect(f"Android's {where} shows on white", strip.getextrema()[0] < 128)
+    push("screen")
+    idle = busy(4)
+    expect(f"draws nothing on an eInk screen that nobody touches ({idle} of {moving})", idle < 5 and moving > 4 * max(idle, 2))
+
+    before = shot("now")
+    shell(f"input swipe {before.width // 2} {before.height * 6 // 10} {before.width // 2} {before.height * 5 // 10} 300")
+    time.sleep(1)
+    after = shot("5-eink-turned")
+    expect("a short drag turns the page", changed(before, after) > 0.02 and busy(3) < 5)
+    push("practice")
+    push("loop")
+    push("scroll")
+    first = shot("5-eink-scrolling")
+    idle = busy(5)
+    expect(f"draws nothing while the line of music stays the same ({idle})", mark(first) is not None and idle < 5)
+    push("loop")
+    # A line of three bars takes six seconds.
+    time.sleep(7)
+    expect("marks the next line when it comes", mark(shot("5-eink-next-line")) not in (None, mark(first)))
+    push("scroll")
+    push("practice")
+    push("screen")
+    push("eink")
+    expect("goes back to an ordinary screen", bar(shot("now")))
+    push("screen")
 
 
 def practice():
@@ -573,6 +647,7 @@ def main():
 
     buttons()
     scrolling()
+    eink()
     screen()
     playing()
 

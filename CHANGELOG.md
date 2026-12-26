@@ -13,4 +13,5 @@
 - The sound stops for a call, for another player, when headphones are unplugged, and when the app is left or the screen is turned off.
 - Scrolling by itself: the page follows the song as while it plays, but silently, so a backing track in another app goes on. The page now turns before the last line in sight, so the next one can be read ahead.
 - Several tracks on the page at once: the mark beside a name in the list of tracks adds it or takes it away, and each song keeps its choice.
+- A mode for eInk screens, in colour or in black on white: the page turns by a screenful instead of scrolling, the line of music that plays is marked, and nothing is drawn until something changes.
 - The screen stays on while a song is open, playing or not, with a button to switch that off.

@@ -8,7 +8,7 @@ use oxiguitar_edit::onsets;
 
 use slint::{ModelRc, VecModel};
 
-use super::{AppWindow, Shared, State, keep_awake, note_place, on_window};
+use super::{AppWindow, Shared, State, ask_tiles, keep_awake, note_place, on_window, still};
 use crate::cursor;
 use crate::kept;
 use crate::player::{At, Player};
@@ -23,12 +23,23 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
         stop(state, ui);
         return;
     }
-    let mut s = state.borrow_mut();
+    {
+        let mut s = state.borrow_mut();
+        if !start(&mut s) {
+            return;
+        }
+        set_loading(&s, true);
+    }
+    going(state, ui);
+}
+
+/// Has the sound's thread get the song ready and play it. Whether it may.
+fn start(s: &mut State) -> bool {
     let Some(score) = s.document.as_ref().map(|d| d.score.clone()) else {
-        return;
+        return false;
     };
     if !(s.sounding)(true) {
-        return;
+        return false;
     }
     s.player.start();
     if s.sound.is_none() {
@@ -44,8 +55,7 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
     if let Some(sound) = &s.sound {
         sound.play(score, (s.opening, s.sounds_changed));
     }
-    set_loading(&s, true);
-    going(&mut s, ui);
+    true
 }
 
 /// Has the page scroll by itself, as it does while the song plays but without
@@ -54,19 +64,22 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
 pub(super) fn scroll(state: &Shared, ui: &AppWindow) {
     let scrolls = state.borrow().player.scrolls();
     stop(state, ui);
-    let mut s = state.borrow_mut();
-    if !scrolls && s.document.is_some() {
-        s.player.scroll();
-        going(&mut s, ui);
+    if !scrolls && state.borrow().document.is_some() {
+        state.borrow_mut().player.scroll();
+        going(state, ui);
     }
 }
 
 /// It has just started, one way or the other.
-fn going(s: &mut State, ui: &AppWindow) {
-    // It goes to the cursor, wherever the page was scrolled to.
-    s.turned = None;
-    show_cursor(s, ui);
-    show_going(s, ui);
+fn going(state: &Shared, ui: &AppWindow) {
+    {
+        let mut s = state.borrow_mut();
+        // It goes to the cursor, wherever the page was scrolled to.
+        s.turned = None;
+        show_cursor(&s, ui);
+        show_going(&mut s, ui);
+    }
+    moved(state, ui);
 }
 
 /// Shows whether it plays or scrolls.
@@ -84,6 +97,7 @@ pub(super) fn stop(state: &Shared, ui: &AppWindow) {
         (s.sounding)(false);
     }
     s.player.pause();
+    s.still.sleep();
     show_going(&mut s, ui);
     show_cursor(&s, ui);
 }
@@ -195,7 +209,11 @@ fn told(state: &Shared, ui: &AppWindow, m: FromSound) {
                 }
             }
         }
-        FromSound::Open => s.player.opened(),
+        FromSound::Open => {
+            s.player.opened();
+            drop(s);
+            moved(state, ui);
+        }
         FromSound::Failed(why) => {
             drop(s);
             eprintln!("not playing: {why}");
@@ -214,11 +232,13 @@ pub(super) fn tapped(state: &Shared, ui: &AppWindow, x: f32, y: f32) {
     };
     s.player.go_to(at);
     show_cursor(&s, ui);
+    drop(s);
+    moved(state, ui);
 }
 
 /// The beat nearest a point of the page.
 fn place_of(s: &State, ui: &AppWindow, x: f32, y: f32) -> Option<At> {
-    if !s.is_made() {
+    if !s.is_made() || s.still.is_outdated() {
         return None;
     }
     let px = s.px(s.size.0) * ui.get_live();
@@ -243,6 +263,8 @@ pub(super) fn set(state: &Shared, ui: &AppWindow, change: impl FnOnce(&mut Playe
     let mut s = state.borrow_mut();
     change(&mut s.player);
     show_controls(&s, ui);
+    drop(s);
+    moved(state, ui);
 }
 
 /// Plays the line of music the cursor is on over and over, or straight on.
@@ -255,7 +277,7 @@ pub(super) fn switch_loop(state: &Shared, ui: &AppWindow) {
         Some(_) => None,
         None => {
             let cursor = ui.get_cursor();
-            let top = -ui.get_view_y() / ui.get_live();
+            let top = -still::sight(&s, ui).1 / ui.get_live();
             let seen = top..top + ui.get_view_height() / ui.get_live();
             let bar = (s.player.at())
                 .filter(|_| cursor.shown && seen.contains(&(cursor.top + cursor.height)))
@@ -265,6 +287,8 @@ pub(super) fn switch_loop(state: &Shared, ui: &AppWindow) {
     };
     s.player.set_loop(line);
     show_controls(&s, ui);
+    drop(s);
+    moved(state, ui);
 }
 
 /// The first and the last bar of the line of music that holds a bar.
@@ -293,6 +317,8 @@ pub(super) fn move_loop(state: &Shared, ui: &AppWindow, first: bool, x: f32, y: 
     if bars != (from, to) {
         s.player.set_loop(Some(bars));
         show_controls(&s, ui);
+        drop(s);
+        moved(state, ui);
     }
 }
 
@@ -330,10 +356,33 @@ fn stretches(s: &State, (first, last): (usize, usize)) -> Vec<Stretch> {
 
 /// A frame is about to be drawn while it goes on.
 pub(super) fn frame(state: &Shared, ui: &AppWindow) {
+    follow(state, ui, Player::frame);
+}
+
+/// On an eInk screen, which no frame is drawn for: something changed while it
+/// goes on, such as its place, its speed or the page.
+pub(super) fn moved(state: &Shared, ui: &AppWindow) {
+    let goes = |s: &State| s.is_still() && (s.player.plays() || s.player.scrolls());
+    if goes(&state.borrow()) {
+        frame(state, ui);
+        still::wait(&mut state.borrow_mut(), None);
+    }
+}
+
+/// On an eInk screen: the line of music that was waited for has come, at this
+/// time of the song.
+pub(super) fn arrived(state: &Shared, ui: &AppWindow, time: f64) {
+    follow(state, ui, |p| p.arrive(time));
+    still::wait(&mut state.borrow_mut(), Some(time));
+}
+
+/// Moves the player on, which says whether the song ended, and the cursor and
+/// the page with it.
+fn follow(state: &Shared, ui: &AppWindow, on: impl FnOnce(&mut Player) -> bool) {
     let turned = {
         let mut s = state.borrow_mut();
         let played = s.player.plays();
-        if s.player.frame() {
+        if on(&mut s.player) {
             if played {
                 (s.sounding)(false);
             }
@@ -341,7 +390,13 @@ pub(super) fn frame(state: &Shared, ui: &AppWindow) {
         }
         show_cursor(&s, ui).and_then(|at| turn(&mut s, ui, at))
     };
-    if let Some((x, y)) = turned {
+    let Some((x, y)) = turned else {
+        return;
+    };
+    if state.borrow().is_still() {
+        state.borrow_mut().still.go((x, y));
+        ask_tiles(state, ui);
+    } else {
         // These call `view-changed`, so the state has to be free.
         ui.set_view_x(x);
         ui.set_view_y(y);
@@ -356,20 +411,28 @@ pub(super) fn show_cursor(s: &State, ui: &AppWindow) -> Option<Cursor> {
 }
 
 fn cursor_at(s: &State) -> Option<Cursor> {
-    let at = s.player.at().filter(|_| s.is_made())?;
+    let at = (s.player.at()).filter(|_| s.is_made() && !s.still.is_outdated())?;
     let score = &s.document.as_ref()?.score;
     // Without a timeline the cursor is on a beat, where no length is needed.
     let length = s.player.bar_length(at.bar).unwrap_or(at.offset);
     let c = cursor::at(&s.hits, score, at.bar, at.offset, length)?;
     let sheet = s.sheets.rects.get(c.sheet)?;
     let px = s.px(s.size.0);
-    Some(Cursor {
+    let line = Cursor {
         shown: true,
-        x: (sheet.x + c.x) * px,
         top: (sheet.y + c.top) * px,
         height: (c.bottom - c.top) * px,
+        ..Cursor::default()
+    };
+    // The same for the whole line: another one would be another picture.
+    if s.is_still() && (s.player.plays() || s.player.scrolls()) {
+        return Some(line);
+    }
+    Some(Cursor {
+        x: (sheet.x + c.x) * px,
         beat_x: (sheet.x + c.beat.x) * px,
         beat_width: c.beat.width * px,
+        ..line
     })
 }
 
@@ -391,7 +454,7 @@ fn next_line(s: &State, bar: usize) -> Option<f32> {
 /// plays reads ahead. The user may look elsewhere meanwhile: the page then
 /// stays until the next line of music.
 fn turn(s: &mut State, ui: &AppWindow, cursor: Cursor) -> Option<(f32, f32)> {
-    let view = (ui.get_view_x(), ui.get_view_y());
+    let view = still::sight(s, ui);
     let live = ui.get_live();
     if let Some((left, top)) = s.turned
         && left != view
@@ -404,9 +467,16 @@ fn turn(s: &mut State, ui: &AppWindow, cursor: Cursor) -> Option<(f32, f32)> {
         .and_then(|at| next_line(s, at.bar))
         .filter(|next| next - cursor.top <= room)
         .unwrap_or(cursor.top + cursor.height);
+    // A line of music is told as a whole on an eInk screen: which side of it
+    // is seen is the user's choice.
+    let x = if s.is_still() {
+        s.size.0 / 2.0 - view.0
+    } else {
+        cursor.x * live
+    };
     let to = cursor::follow(
         (-view.0, -view.1, s.size.0, ui.get_view_height()),
-        cursor.x * live,
+        x,
         cursor.top * live,
         bottom * live,
     )

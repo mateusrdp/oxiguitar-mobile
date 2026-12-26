@@ -32,7 +32,8 @@ fn top(system: &SystemHits, sheets: &[Rect]) -> f32 {
     sheets.get(system.sheet).map_or(0.0, |r| r.y) + system.top
 }
 
-fn bars(system: &SystemHits) -> impl Iterator<Item = usize> {
+/// The bars of a line of music, once for each staff.
+pub(crate) fn bars(system: &SystemHits) -> impl Iterator<Item = usize> {
     system.staves.iter().flat_map(|s| &s.bars).map(|b| b.bar)
 }
 
@@ -55,6 +56,31 @@ pub(crate) fn y_of(hits: &Hits, sheets: &[Rect], place: Place) -> f32 {
     (hits.systems.iter())
         .find(|s| bars(s).any(|b| b == place.bar))
         .map_or(0.0, |s| (top(s, sheets) + place.below).max(0.0))
+}
+
+/// Where a page turned by hand starts, given where the lines of music start and
+/// end, what is seen now (its top and its height) and whether it goes on or
+/// back. One line stays in sight.
+pub(crate) fn turned(lines: &[(f32, f32)], (top, height): (f32, f32), on: bool) -> f32 {
+    let bottom = top + height;
+    // Rounding aside.
+    let mut whole = (lines.iter()).filter(|l| l.0 >= top - 1.0 && l.1 <= bottom + 1.0);
+    if on {
+        // The last one goes to the top or, where that leads nowhere, the next.
+        let kept = whole.next_back().filter(|l| l.0 > top + 1.0);
+        let next = kept.or_else(|| lines.iter().find(|l| l.0 > top + 1.0));
+        next.map_or(bottom, |l| l.0.min(bottom))
+    } else {
+        // The first one goes to the bottom, under as many as there is room
+        // for. Above the first line of all is the song's header.
+        let end = whole.next().map_or(top, |l| l.1);
+        let start = end - height;
+        match lines.iter().find(|l| l.0 >= start) {
+            _ if start <= 0.0 => 0.0,
+            Some(l) if l.0 < top - 1.0 => l.0,
+            _ => (top - height).max(0.0),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -96,6 +122,32 @@ mod tests {
         // And back, from any line to the one that now holds its first bar.
         let place = at(&narrow, &sheets, 340.0);
         assert_eq!((place.bar, y_of(&wide, &sheets, place)), (6, 180.0));
+    }
+
+    #[test]
+    fn a_page_turned_by_hand_keeps_one_line() {
+        // Lines of 80 every 100, below a header of 50.
+        let lines: Vec<_> = (0..20)
+            .map(|i| (50.0 + 100.0 * i as f32, 130.0 + 100.0 * i as f32))
+            .collect();
+        let on = |top| turned(&lines, (top, 420.0), true);
+        let back = |top| turned(&lines, (top, 420.0), false);
+        // Three are whole at the top, and the third stays; then four are.
+        assert_eq!((on(0.0), on(250.0)), (250.0, 550.0));
+        assert_eq!((back(550.0), back(650.0)), (250.0, 350.0));
+        assert_eq!(back(250.0), 0.0, "the header too");
+        assert_eq!(back(0.0), 0.0);
+        // Lines so tall that one is seen at a time, whole or not.
+        let tall = [
+            (0.0, 380.0),
+            (400.0, 780.0),
+            (800.0, 1400.0),
+            (1500.0, 1600.0),
+        ];
+        let on = |top| turned(&tall, (top, 420.0), true);
+        assert_eq!((on(0.0), on(400.0), on(800.0)), (400.0, 800.0, 1220.0));
+        let back = |top| turned(&tall, (top, 420.0), false);
+        assert_eq!((back(1220.0), back(800.0)), (800.0, 400.0));
     }
 
     #[test]

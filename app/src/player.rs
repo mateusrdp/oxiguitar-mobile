@@ -83,6 +83,8 @@ pub(crate) struct Player {
     at: Option<At>,
     /// The time paused at, which `at` alone doesn't tell in a repeat.
     time: Option<f64>,
+    /// When the count-in of the song that plays is over, or was.
+    counted: Option<Instant>,
     /// The engine's last jump, until the sound from there is heard.
     jump: Option<Jump>,
     sounding: Arc<AtomicBool>,
@@ -134,6 +136,7 @@ impl Player {
             control: None,
             at: None,
             time: None,
+            counted: None,
             jump: None,
             sounding: Arc::default(),
             looped: None,
@@ -190,14 +193,20 @@ impl Player {
     pub(crate) fn scroll(&mut self) {
         self.pause();
         self.at.get_or_insert(At::START);
+        self.state = State::Scrolling(Clock {
+            since: self.music_start(),
+            from: self.start_time(),
+        });
+    }
+
+    /// When the music starts, after a count-in if there is one, for what
+    /// starts now.
+    fn music_start(&self) -> Instant {
         let count_in = match &self.times {
             Some(times) if self.count_in => times.count_in / self.rate(),
             _ => 0.0,
         };
-        self.state = State::Scrolling(Clock {
-            since: (self.now)() + Duration::from_secs_f64(count_in),
-            from: self.start_time(),
-        });
+        (self.now)() + Duration::from_secs_f64(count_in)
     }
 
     /// The time it goes on from.
@@ -219,6 +228,7 @@ impl Player {
         // The engine hears of these only now: with no output open, nothing
         // takes them.
         let (from, looped, rate) = (self.start_time(), self.loop_times(), self.rate());
+        let counted = self.music_start();
         let Some(control) = &mut self.control else {
             return;
         };
@@ -227,17 +237,23 @@ impl Player {
             to: from,
             at: Instant::now(),
         };
+        // An end that nobody waited for isn't this one's.
+        control.collect();
         control.set_loop(looped);
         control.set_speed(rate);
         control.set_metronome(self.metronome);
         control.play(from, self.count_in);
         self.state = State::Playing;
+        self.counted = Some(counted);
         self.jump = Some(jump);
     }
 
     /// Stops where it is.
     pub(crate) fn pause(&mut self) {
-        self.time = self.heard().or(self.time);
+        if let Some(time) = self.heard() {
+            self.time = Some(time);
+            self.at = self.place_at(time).or(self.at);
+        }
         if let Some(control) = self.engine() {
             control.pause();
         }
@@ -268,6 +284,7 @@ impl Player {
         };
         let from = control.heard();
         control.seek(to);
+        self.counted = None;
         self.jump = Some(Jump {
             from,
             to,
@@ -302,19 +319,30 @@ impl Player {
     }
 
     /// Has the scrolling's clock go on from now, at another speed. What is
-    /// left of a count-in takes that speed too.
+    /// left of a count-in takes that speed too, as the engine's does.
     fn anchor(&mut self, speed: u32) {
-        let State::Scrolling(clock) = self.state else {
-            return;
-        };
         let now = (self.now)();
-        let left = clock.since.saturating_duration_since(now).as_secs_f64();
+        let left = self.count_in_left(now).as_secs_f64();
         let left = left * f64::from(self.speed) / f64::from(speed);
-        self.state = State::Scrolling(Clock {
-            since: now + Duration::from_secs_f64(left),
-            from: self.scrolled(clock, now),
-        });
+        let since = now + Duration::from_secs_f64(left);
+        self.counted = Some(since);
+        if let State::Scrolling(clock) = self.state {
+            self.state = State::Scrolling(Clock {
+                since,
+                from: self.scrolled(clock, now),
+            });
+        }
         self.speed = speed;
+    }
+
+    /// How much of the count-in is still to come.
+    fn count_in_left(&self, now: Instant) -> Duration {
+        let over = match self.state {
+            State::Scrolling(clock) => Some(clock.since),
+            State::Playing => self.counted,
+            State::Stopped | State::Starting => None,
+        };
+        over.map_or(Duration::ZERO, |t| t.saturating_duration_since(now))
     }
 
     /// The song's time by the scrolling's clock.
@@ -354,7 +382,6 @@ impl Player {
     pub(crate) fn set_speed(&mut self, percent: u32) {
         let percent = percent.clamp(*SPEEDS.start(), *SPEEDS.end());
         self.anchor(percent);
-        self.speed = percent;
         let rate = self.rate();
         if let Some(c) = self.engine() {
             c.set_speed(rate);
@@ -375,9 +402,25 @@ impl Player {
     pub(crate) fn frame(&mut self) -> bool {
         let time = self.heard();
         let ended = match self.state {
-            State::Scrolling(_) => time >= self.times.as_ref().map(|t| t.map.length()),
+            State::Scrolling(_) => time >= self.length(),
             _ => self.engine().is_some_and(|c| c.collect().ended),
         };
+        self.reach(time, ended)
+    }
+
+    /// It is at the time that [`Player::next_line`] told, or near enough: the
+    /// cursor goes there. Whether that is the song's end, as in
+    /// [`Player::frame`].
+    pub(crate) fn arrive(&mut self, time: f64) -> bool {
+        let time = Some(time);
+        self.reach(time, time >= self.length())
+    }
+
+    fn length(&self) -> Option<f64> {
+        Some(self.times.as_ref()?.map.length())
+    }
+
+    fn reach(&mut self, time: Option<f64>, ended: bool) -> bool {
         if ended {
             self.pause();
             self.time = None;
@@ -386,6 +429,48 @@ impl Player {
             self.at = self.place_at(time).or(self.at);
         }
         ended
+    }
+
+    /// When it comes to another line of music, while it goes on: how long from
+    /// now, and the song's time then. For a screen that shows only that, and
+    /// can sleep until then. `line` tells the line a bar is on, and `from` is
+    /// the time it has just arrived at, which may be a little ahead of the
+    /// sound. Nothing when no other line ever comes, as in a loop of one.
+    pub(crate) fn next_line(
+        &mut self,
+        from: Option<f64>,
+        line: impl Fn(usize) -> Option<usize>,
+    ) -> Option<(Duration, f64)> {
+        let heard = self.heard()?;
+        let from = from.unwrap_or(heard);
+        let looped = self.loop_times().filter(|(a, b)| (*a..*b).contains(&from));
+        let visits = &self.times.as_ref()?.map.visits;
+        let end = looped.map_or(self.length()?, |(_, b)| b);
+        let here = visits.partition_point(|v| v.end <= from);
+        let line_at = |i: usize| visits.get(i).and_then(|v| line(v.visit.bar));
+        let next = (here..visits.len())
+            .take_while(|&i| visits[i].start < end - 1e-9)
+            .find(|&i| line_at(i) != line_at(here));
+        // When it comes, and the song's time from then on.
+        let (at, to) = match (next, looped) {
+            (Some(i), _) => (visits[i].start, visits[i].start),
+            (None, Some((a, b))) => {
+                let first = visits.partition_point(|v| v.end <= a);
+                if line_at(first) == line_at(here) {
+                    return None;
+                }
+                (b, a)
+            }
+            (None, None) => (end, end),
+        };
+        // Just before a loop goes round, the sound is a whole one behind.
+        let late = match (heard - from, looped) {
+            (late, Some((a, b))) if late > (b - a) / 2.0 => late - (b - a),
+            (late, _) => late,
+        };
+        let left = ((at - from - late) / self.rate()).max(0.0);
+        let left = Duration::from_secs_f64(left) + self.count_in_left((self.now)());
+        Some((left, to))
     }
 
     /// How long a bar is, in whole notes, when it is known.
@@ -399,14 +484,15 @@ impl Player {
         if let State::Scrolling(clock) = self.state {
             return Some(self.scrolled(clock, (self.now)()));
         }
-        let heard = self.engine()?.heard()?;
+        let heard = self.engine()?.heard();
         if let Some(jump) = &self.jump {
-            if jump.is_ahead_of(heard) {
+            // An output that has just opened has no clock yet.
+            if heard.is_none_or(|time| jump.is_ahead_of(time)) {
                 return Some(jump.to);
             }
             self.jump = None;
         }
-        Some(heard)
+        heard
     }
 
     /// When a place is first played, in seconds at 100 %.
@@ -503,6 +589,58 @@ mod tests {
         assert!(p.frame(), "it ended");
         assert!(!p.scrolls());
         assert_eq!(p.at(), Some(At::START));
+    }
+
+    #[test]
+    fn says_when_the_next_line_of_music_comes() {
+        let (mut p, pass) = scrolling();
+        // Two bars a line.
+        let line = |bar: usize| Some(bar / 2);
+        let next = |p: &mut Player, from| {
+            let (left, to) = p.next_line(from, line)?;
+            Some((left.as_millis(), to))
+        };
+        assert_eq!(next(&mut p, None), None, "it doesn't go on");
+        p.scroll();
+        assert_eq!(next(&mut p, None), Some((4000, 4.0)));
+        // Woken a little late: the next one is no later for it.
+        pass(4.1);
+        assert!(!p.arrive(4.0));
+        assert_eq!(p.at().unwrap().bar, 2);
+        // Back up for the repeat.
+        assert_eq!(next(&mut p, Some(4.0)), Some((1900, 6.0)));
+        pass(1.8);
+        // A little early, as the sound is still on its way.
+        assert!(!p.arrive(6.0));
+        assert_eq!(p.at().unwrap().bar, 1);
+        assert_eq!(next(&mut p, Some(6.0)), Some((2100, 8.0)));
+        p.set_speed(200);
+        assert_eq!(next(&mut p, Some(6.0)), Some((1050, 8.0)));
+        p.set_speed(100);
+        pass(2.1);
+        assert!(!p.arrive(8.0));
+        // Then only the end: two seconds and four.
+        assert_eq!(next(&mut p, Some(8.0)), Some((6000, 14.0)));
+        assert!(p.arrive(14.0));
+        assert_eq!((p.at(), p.scrolls()), (Some(At::START), false));
+
+        // A loop of one line needs nobody to wake up.
+        p.set_loop(Some((0, 1)));
+        p.set_count_in(true);
+        p.scroll();
+        assert_eq!(next(&mut p, None), None);
+        // One of two goes round: after the count-in, a bar and a bar.
+        p.pause();
+        p.set_loop(Some((1, 2)));
+        p.scroll();
+        assert_eq!(next(&mut p, None), Some((4000, 4.0)));
+        pass(3.9);
+        assert!(!p.arrive(4.0));
+        assert_eq!(next(&mut p, Some(4.0)), Some((2100, 2.0)));
+        pass(2.0);
+        assert!(!p.arrive(2.0));
+        assert_eq!(p.at().unwrap().bar, 1);
+        assert_eq!(next(&mut p, Some(2.0)), Some((2100, 4.0)));
     }
 
     #[test]

@@ -20,7 +20,9 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.DocumentsContract;
 import android.provider.OpenableColumns;
+import android.view.View;
 import android.view.WindowInsets;
+import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
@@ -206,6 +208,27 @@ public class MainActivity extends NativeActivity {
                 getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
             } else {
                 getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            }
+        });
+    }
+
+    /**
+     * The window is light behind the system's bars, whose signs have to be dark
+     * then, or it is dark. Called from the native thread.
+     */
+    @SuppressWarnings("deprecation") // The only ones before Android 11.
+    public void light(boolean on) {
+        runOnUiThread(() -> {
+            View view = getWindow().getDecorView();
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                int bars = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
+                view.getWindowInsetsController().setSystemBarsAppearance(on ? bars : 0, bars);
+            } else {
+                int bars = View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR
+                        | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR;
+                int others = view.getSystemUiVisibility() & ~bars;
+                view.setSystemUiVisibility(on ? others | bars : others);
             }
         });
     }

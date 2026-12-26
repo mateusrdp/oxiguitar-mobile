@@ -3,15 +3,33 @@
 
 import { Icon, Icons } from "icons.slint";
 
+// Whether the screen is eInk, in colour or not.
+export enum Ink { off, colour, mono }
+
+// On an eInk screen everything is in two plain colours, and what is on is told
+// by its shape: the panel shows few colours, and pale ones hardly at all.
 export global Look {
-    out property <color> behind: #0e0f11;
-    out property <color> bar: #2b2c30;
+    in property <Ink> ink;
+    // Of the page: an eInk screen takes it for everything else too.
+    in property <bool> dark;
+    // Nothing moves by itself, and nothing answers a touch before it is over:
+    // each change of the picture flashes.
+    out property <bool> still: root.ink != Ink.off;
+    property <bool> mono: root.ink == Ink.mono;
+    property <color> paper: root.dark ? black : white;
+    property <color> pen: root.dark ? white : black;
+
+    out property <color> behind: root.still ? root.paper : #0e0f11;
+    out property <color> bar: root.still ? root.paper : #2b2c30;
+    out property <color> note: root.still ? root.paper : #3c4043;
     out property <color> pressed: #ffffff20;
-    out property <color> on: #8ab4f8;
-    out property <color> cursor: #4285f4;
-    out property <color> loop: #f29900;
-    out property <color> text: #e8eaed;
-    out property <color> faint: #9aa0a6;
+    out property <color> on: root.mono ? root.pen : root.still ? (root.dark ? #66a3ff : #0033cc) : #8ab4f8;
+    out property <color> cursor: root.mono ? root.pen : root.still ? (root.dark ? #66a3ff : #0033cc) : #4285f4;
+    out property <color> loop: root.mono ? root.pen : root.still ? (root.dark ? #ffb000 : #c04000) : #f29900;
+    out property <color> text: root.still ? root.pen : #e8eaed;
+    out property <color> faint: root.still ? root.pen : #9aa0a6;
+    // Around what lies on something of its own colour.
+    out property <length> edge: root.still ? 2px : 0px;
     // The least a thumb hits without looking.
     out property <length> touch: 52px;
 }
@@ -35,8 +53,18 @@ export component IconButton inherits Rectangle {
     width: Look.touch;
     height: Look.touch;
     border-radius: 8px;
-    background: touch.pressed ? Look.pressed : transparent;
+    // `still` first: then a touch changes nothing that is drawn.
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
     opacity: root.enabled ? 1 : 0.35;
+
+    if Look.still && root.on: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 40px;
+        height: 40px;
+        border-radius: 8px;
+        background: Look.on;
+    }
 
     Icon {
         x: (parent.width - self.width) / 2;
@@ -44,7 +72,7 @@ export component IconButton inherits Rectangle {
         width: root.size;
         height: root.size;
         commands: root.icon;
-        stroke: root.on ? Look.on : Look.text;
+        stroke: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
         fill: root.filled ? self.stroke : transparent;
     }
 
@@ -61,6 +89,47 @@ export component Bar inherits Rectangle {
     out property <length> step-y: root.wide ? (self.height - Look.touch) / (root.count - 1) : 0px;
 
     background: Look.bar;
+
+    if Look.still: Rectangle {
+        x: 0px;
+        y: 0px;
+        width: root.wide ? Look.edge : root.width;
+        height: root.wide ? root.height : Look.edge;
+        background: Look.text;
+    }
+}
+
+// Things one below the other that scroll when there are more than fit: with
+// the finger or, on an eInk screen, by as many as are seen.
+export component Roll inherits SwipeGestureHandler {
+    in property <length> content-height;
+    // How tall one of them is.
+    in property <length> step: Look.touch;
+    // What is at the top at first.
+    in property <length> start;
+
+    function clamped(y: length) -> length {
+        clamp(y, min(0px, root.height - root.content-height), 0px)
+    }
+
+    function turn(by: length) {
+        roll.content-y = root.clamped(roll.content-y + by);
+    }
+
+    enabled: Look.still;
+    handle-swipe-up: true;
+    handle-swipe-down: true;
+    swiped => {
+        // One line stays in sight.
+        root.turn(max(1, floor(root.height / root.step) - 1) * root.step * (self.current-position.y < self.pressed-position.y ? -1 : 1));
+    }
+
+    roll := Flickable {
+        interactive: !Look.still;
+        content-height: root.content-height;
+        init => { self.content-y = root.clamped(-root.start); }
+        @children
+    }
 }
 
 // One line of a list: a name, and whether it is the chosen one. A markable one
@@ -78,7 +147,7 @@ export component Line inherits Rectangle {
     accessible-action-default => { touch.clicked(); }
 
     height: Look.touch;
-    background: touch.pressed ? Look.pressed : transparent;
+    background: !Look.still && touch.pressed ? Look.pressed : transparent;
 
     touch := TouchArea { }
 
@@ -113,17 +182,15 @@ export component Line inherits Rectangle {
 
 // Lines that scroll when there are more than fit. One is chosen or, where
 // there are marks, any number of them.
-export component Lines inherits Flickable {
+export component Lines inherits Roll {
     in property <[string]> names;
     in property <int> chosen: -1;
     in property <[bool]> marks;
     callback picked(int);
     callback marked(int);
 
-    // Where the list starts: with the chosen line in sight.
-    init => {
-        self.content-y = -clamp((root.chosen - 1) * Look.touch, 0px, max(0px, self.content-height - self.height));
-    }
+    // With the chosen line in sight.
+    start: (root.chosen - 1) * Look.touch;
     content-height: root.names.length * Look.touch;
 
     for name[i] in root.names: Line {
@@ -152,6 +219,8 @@ export component Sheet inherits Rectangle {
     background: Look.bar;
     border-top-left-radius: 16px;
     border-top-right-radius: root.wide ? 0px : 16px;
+    border-width: Look.edge;
+    border-color: Look.text;
     clip: true;
 
     Rectangle {
