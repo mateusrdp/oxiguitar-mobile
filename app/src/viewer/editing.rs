@@ -589,14 +589,6 @@ mod tests {
             .collect()
     }
 
-    /// Waits for a note, which the sound's thread gets ready.
-    fn until_heard(app: &App) {
-        let speaker = app.speaker.clone();
-        app.until("a note is heard", move |_| {
-            speaker.is_open() && speaker.play(0.01) > 0.0
-        });
-    }
-
     #[test]
     fn one_press_writes_a_fret_and_plays_it_and_a_few_make_a_chord() {
         on_window_thread(|| {
