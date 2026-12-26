@@ -901,10 +901,12 @@ export component AppWindow inherits Window {
             room-height: view.height;
             wanted: lost.preferred-height + 24px + Look.touch;
 
-            Flickable {
+            Roll {
                 y: 0px;
                 height: parent.height - Look.touch;
+                step: 1.4 * Look.letters;
                 content-height: lost.preferred-height + 16px;
+
                 lost := VerticalLayout {
                     x: 20px;
                     y: 8px;
