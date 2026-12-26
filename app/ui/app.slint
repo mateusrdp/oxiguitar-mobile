@@ -85,7 +85,9 @@ export component AppWindow inherits Window {
     // The songs opened last, the open one first.
     in property <[string]> recent;
     in property <[string]> tracks;
-    in property <int> track;
+    // Which of them are on the page, and the first of those.
+    in property <[bool]> shown-tracks;
+    in property <int> first-track;
     // The page as on paper, rather than as wide as the screen.
     in property <bool> pages;
     in property <bool> dark;
@@ -115,7 +117,9 @@ export component AppWindow inherits Window {
     callback view-changed();
     callback resized();
     callback pinched();
+    // One track alone, or one more or fewer with the others.
     callback choose-track(int);
+    callback mark-track(int);
     callback switch-pages();
     callback switch-dark();
     callback switch-awake();
@@ -524,11 +528,14 @@ export component AppWindow inherits Window {
 
             Lines {
                 names: root.tracks;
-                chosen: root.track;
+                chosen: root.first-track;
+                // The only one can't be taken away.
+                marks: root.tracks.length > 1 ? root.shown-tracks : [];
                 picked(i) => {
                     root.panel = Panel.none;
                     root.choose-track(i);
                 }
+                marked(i) => { root.mark-track(i); }
             }
         }
 

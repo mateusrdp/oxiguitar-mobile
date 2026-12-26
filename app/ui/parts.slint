@@ -63,11 +63,14 @@ export component Bar inherits Rectangle {
     background: Look.bar;
 }
 
-// One line of a list: a name, and whether it is the chosen one.
+// One line of a list: a name, and whether it is the chosen one. A markable one
+// can be chosen along with others, by the mark at its end.
 export component Line inherits Rectangle {
     in property <string> text;
     in property <bool> chosen;
+    in property <bool> markable;
     callback clicked <=> touch.clicked;
+    callback marked();
 
     accessible-role: button;
     accessible-label: root.text;
@@ -90,7 +93,17 @@ export component Line inherits Rectangle {
         color: root.chosen ? Look.on : Look.text;
     }
 
-    if root.chosen: Icon {
+    if root.markable: IconButton {
+        // As wide as two: it must not be missed for the name.
+        width: 2 * Look.touch;
+        x: parent.width - self.width + 12px;
+        icon: root.chosen ? Icons.box-checked : Icons.box;
+        label: "Also " + root.text;
+        on: root.chosen;
+        clicked => { root.marked(); }
+    }
+
+    if root.chosen && !root.markable: Icon {
         x: parent.width - 40px;
         y: (parent.height - self.height) / 2;
         commands: Icons.check;
@@ -98,11 +111,14 @@ export component Line inherits Rectangle {
     }
 }
 
-// Lines that scroll when there are more than fit.
+// Lines that scroll when there are more than fit. One is chosen or, where
+// there are marks, any number of them.
 export component Lines inherits Flickable {
     in property <[string]> names;
     in property <int> chosen: -1;
+    in property <[bool]> marks;
     callback picked(int);
+    callback marked(int);
 
     // Where the list starts: with the chosen line in sight.
     init => {
@@ -114,8 +130,10 @@ export component Lines inherits Flickable {
         y: i * Look.touch;
         width: root.width;
         text: name;
-        chosen: i == root.chosen;
+        markable: root.marks.length > 0;
+        chosen: self.markable ? root.marks[i] : i == root.chosen;
         clicked => { root.picked(i); }
+        marked => { root.marked(i); }
     }
 }
 

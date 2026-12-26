@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
-//! The songs opened last, each with the track and the place it was left at.
+//! The songs opened last, each with the tracks and the place it was left at.
 //!
 //! The app keeps a copy of each file in its own folder. A system may let an
 //! app read a file only once, or lose it (a chat's attachment, a card taken
@@ -40,7 +40,9 @@ pub(crate) struct Song {
     /// What the list calls it.
     pub(crate) title: String,
     pub(crate) address: Option<String>,
-    pub(crate) track: usize,
+    /// The tracks on the page. None: whichever the app shows first.
+    #[serde(default)]
+    pub(crate) tracks: Vec<usize>,
     pub(crate) place: Place,
 }
 
@@ -102,7 +104,7 @@ impl Recent {
                 name: String::new(),
                 title: String::new(),
                 address: None,
-                track: 0,
+                tracks: Vec::new(),
                 place: Place::TOP,
             },
         };
@@ -125,12 +127,13 @@ impl Recent {
     }
 
     /// Remembers where the newest song was left.
-    pub(crate) fn leave(&mut self, track: usize, place: Place) {
+    pub(crate) fn leave(&mut self, tracks: &[usize], place: Place) {
         if let Some(song) = self.songs.first_mut() {
-            if (song.track, song.place) == (track, place) {
+            if song.tracks == tracks && song.place == place {
                 return;
             }
-            (song.track, song.place) = (track, place);
+            song.tracks = tracks.to_vec();
+            song.place = place;
             self.save();
         }
     }
@@ -182,13 +185,13 @@ mod tests {
         {
             let mut recent = Recent::new(&data, kept::load(&data));
             recent.add(&one, "One").unwrap();
-            recent.leave(2, place);
+            recent.leave(&[0, 2], place);
             recent.add(&two, "Two").unwrap();
         }
         let mut recent = Recent::new(&data, kept::load(&data));
         assert_eq!(titles(&recent), ["Two", "One"]);
         let song = &recent.songs()[1];
-        assert_eq!((song.track, song.place), (2, place));
+        assert_eq!((&song.tracks[..], song.place), (&[0, 2][..], place));
         assert_eq!(recent.file(song), Some(one.clone()));
         // Opened again: first, and still where it was left.
         recent.add(&one, "One").unwrap();
