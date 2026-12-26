@@ -24,6 +24,9 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
     let Some(score) = s.document.as_ref().map(|d| d.score.clone()) else {
         return;
     };
+    if !(s.sounding)(true) {
+        return;
+    }
     s.player.start();
     if s.sound.is_none() {
         let sounding = s.player.sounding();
@@ -47,6 +50,9 @@ pub(super) fn toggle(state: &Shared, ui: &AppWindow) {
 /// Stops the sound, if there is any, with the cursor where it was heard.
 pub(super) fn stop(state: &Shared, ui: &AppWindow) {
     let mut s = state.borrow_mut();
+    if s.player.plays() {
+        (s.sounding)(false);
+    }
     s.player.pause();
     ui.set_playing(false);
     show_cursor(&s, ui);
@@ -215,6 +221,7 @@ pub(super) fn frame(state: &Shared, ui: &AppWindow) {
     let turned = {
         let mut s = state.borrow_mut();
         if s.player.frame() {
+            (s.sounding)(false);
             ui.set_playing(false);
         }
         show_cursor(&s, ui).and_then(|at| turn(&mut s, ui, at))

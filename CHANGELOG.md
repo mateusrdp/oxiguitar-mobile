@@ -9,3 +9,4 @@
 - A list of the last eight songs, which open where they were left even when their file is gone. Coming back to the app shows the same song at the same place, also after Android has ended it.
 - The player: play and pause, a tap on the page to move, and a cursor on the beat that is heard. It plays with nothing added: the sound set TimGM6mb, by Tim Brechbill and David Bolton (GPL, version 2), comes with the app.
 - For practice, in a second bar that comes and goes: a loop with ends to drag, a count-in, a metronome, and the speed from 25 to 200 %.
+- The sound stops for a call, for another player, when headphones are unplugged, and when the app is left or the screen is turned off. The screen stays on while a song plays.

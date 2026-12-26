@@ -6,7 +6,8 @@
 //! Nothing here knows which system it runs on. A system's own crate
 //! (`android`) sets Slint up, says where the app's folders are and how to ask
 //! for a file ([`System`]), calls [`run`], hands over the files the user
-//! opens ([`opened`]), and says when the app is left ([`leaving`]).
+//! opens ([`opened`]), and says when the app is left ([`leaving`]) or has to
+//! be silent ([`silence`]).
 
 mod canvas;
 mod cursor;
@@ -26,7 +27,7 @@ pub use document::{Document, Reader};
 pub use recent::File;
 pub use sound::{Fill, Lost, Output, Prepared, RATE};
 pub use touch::Touches;
-pub use viewer::{ReadAgain, System, back, leaving, opened, run};
+pub use viewer::{ReadAgain, System, back, leaving, opened, run, silence};
 
 #[allow(missing_docs, unreachable_pub, unsafe_code, clippy::all, clippy::todo)]
 mod ui {

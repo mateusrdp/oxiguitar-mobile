@@ -53,6 +53,10 @@ pub struct System {
     pub forget: Box<dyn Fn(&str)>,
     /// Opens the system's sound output.
     pub output: Output,
+    /// The app is about to sound (`true`), or has stopped. Whether it may: not
+    /// during a phone call, say. While it sounds, the system stops it with
+    /// [`silence`].
+    pub sounding: Box<dyn Fn(bool) -> bool>,
 }
 
 /// A file, or a sentence saying why there is none.
@@ -81,6 +85,12 @@ pub fn back() {
 /// Makes a song of a file's name and contents.
 pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
 
+/// The sound has to stop: another app needs to be heard, or the headphones it
+/// played to are gone. Any thread may say so.
+pub fn silence() {
+    on_window(playing::stop);
+}
+
 /// The user leaves the app, and the system may end it before long without
 /// another word: stops the sound and remembers where the song is. Called on
 /// the window's thread.
@@ -102,6 +112,7 @@ struct State {
     /// Makes what gets songs ready to play, at the first Play.
     prepare: Box<dyn Fn() -> Prepare>,
     output: Output,
+    sounding: Box<dyn Fn(bool) -> bool>,
     sound: Option<Sound>,
     player: Player,
     /// Where the page was last left for the cursor to be in sight, and the
@@ -229,6 +240,7 @@ pub(crate) fn window(
         forget: system.forget,
         prepare,
         output: system.output,
+        sounding: system.sounding,
         sound: None,
         player: Player::new(),
         turned: None,
@@ -1127,6 +1139,34 @@ mod tests {
             app.press("Metronome");
             app.speaker.play(0.1);
             assert_eq!(app.speaker.play(1.0), notes);
+        });
+    }
+
+    #[test]
+    fn sounds_only_while_the_system_lets_it() {
+        on_window_thread(|| {
+            let app = App::new(&folder("lets"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.may_sound.set(false);
+            app.press("Play");
+            assert!(!app.ui.get_playing(), "during a call");
+            assert_eq!(app.sounding.get(), None, "nothing to take back");
+
+            app.may_sound.set(true);
+            app.press("Play");
+            assert_eq!(app.sounding.get(), Some(true));
+            app.speaker.until_open(true);
+            listen(&app, 0.2);
+            // The headphones are unplugged: it stays stopped, where it was.
+            silence();
+            app.until("it is silent", |ui| !ui.get_playing());
+            assert_eq!(app.sounding.get(), Some(false));
+            assert!(app.ui.get_cursor().shown);
+            app.sounding.set(None);
+            silence();
+            leaving();
+            assert_eq!(app.sounding.get(), None, "said once");
         });
     }
 
