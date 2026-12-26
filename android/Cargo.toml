@@ -20,6 +20,8 @@ oxiguitar-mobile.workspace = true
 slint.workspace = true
 android-activity = { version = "0.6.1", features = ["native-activity"] }
 jni = "0.22"
+# AAudio. The version of the desktop's audio outputs.
+cpal = { version = "0.18.2", default-features = false }
 ndk = { version = "0.9", default-features = false }
 glutin = { version = "0.32", default-features = false, features = ["egl"] }
 raw-window-handle = "0.6"

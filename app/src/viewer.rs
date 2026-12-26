@@ -3,6 +3,8 @@
 
 //! The window's side: the open file, what is in sight and the tiles it needs.
 
+mod playing;
+
 use std::cell::RefCell;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -19,7 +21,9 @@ use crate::document::{Document, Reader};
 use crate::kept::{self, View};
 use crate::page::{self, Ask, Shape, Tell};
 use crate::place::{self, Place};
+use crate::player::Player;
 use crate::recent::{File, Recent};
+use crate::sound::{Output, Prepare, Sound};
 use crate::ui::{AppWindow, Panel, Paper, Tile};
 
 /// Logical pixels per point of the vertical layout at 100 %: a phone is held closer than a desktop's
@@ -47,6 +51,8 @@ pub struct System {
     pub read: ReadAgain,
     /// The app won't read the file at an address again.
     pub forget: Box<dyn Fn(&str)>,
+    /// Opens the system's sound output.
+    pub output: Output,
 }
 
 /// A file, or a sentence saying why there is none.
@@ -75,13 +81,15 @@ pub fn back() {
 /// Makes a song of a file's name and contents.
 pub(crate) type Parse = Arc<dyn Fn(&str, &[u8]) -> Result<Document, String> + Send + Sync>;
 
-/// The user leaves the app, and the system may end it from now on without
-/// another word: remembers where the song is. Called on the window's thread.
+/// The user leaves the app, and the system may end it before long without
+/// another word: stops the sound and remembers where the song is. Called on
+/// the window's thread.
 pub fn leaving() {
     let here = HERE.with_borrow(Clone::clone);
     if let Some((state, ui)) = here
         && let Some(ui) = ui.upgrade()
     {
+        playing::close(&state, &ui);
         leave_song(&state, &ui);
     }
 }
@@ -91,6 +99,14 @@ struct State {
     read: ReadAgain,
     forget: Box<dyn Fn(&str)>,
     recent: Recent,
+    /// Makes what gets songs ready to play, at the first Play.
+    prepare: Box<dyn Fn() -> Prepare>,
+    output: Output,
+    sound: Option<Sound>,
+    player: Player,
+    /// Where the page was last left for the cursor to be in sight, and the
+    /// top of the cursor's line of music then.
+    turned: Option<((f32, f32), f32)>,
     settings: SharedSettings,
     view: View,
     document: Option<Document>,
@@ -184,9 +200,16 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
     let settings = kept::settings(&system.data);
     let (data, cache) = (system.data.clone(), system.cache.clone());
     // The first file also looks for the plugins.
-    let parse =
-        Arc::new(move |name: &str, bytes: &[u8]| Reader::new(&data, &cache).read(name, bytes));
-    let ui = window(system, settings, parse)?;
+    let reader = move || Reader::new(&data, &cache);
+    let parse = Arc::new({
+        let reader = reader.clone();
+        move |name: &str, bytes: &[u8]| reader().read(name, bytes)
+    });
+    let prepare = Box::new(move || -> Prepare {
+        let reader = reader.clone();
+        Box::new(move |score| reader().prepare(score))
+    });
+    let ui = window(system, settings, parse, prepare)?;
     let ran = ui.run();
     HERE.set(None);
     ran
@@ -197,12 +220,18 @@ pub(crate) fn window(
     system: System,
     settings: SharedSettings,
     parse: Parse,
+    prepare: Box<dyn Fn() -> Prepare>,
 ) -> Result<AppWindow, slint::PlatformError> {
     let ui = AppWindow::new()?;
     let state = Rc::new(RefCell::new(State {
         parse,
         read: system.read,
         forget: system.forget,
+        prepare,
+        output: system.output,
+        sound: None,
+        player: Player::new(),
+        turned: None,
         recent: Recent::new(&system.data, settings.clone()),
         view: kept::get(&settings, View::KEY),
         settings,
@@ -230,6 +259,16 @@ pub(crate) fn window(
     ui.on_open(system.pick);
     ui.on_covered(system.covered);
     ui.on_view_changed(with(&state, &ui, ask_tiles));
+    ui.on_play(with(&state, &ui, playing::toggle));
+    ui.on_frame(with(&state, &ui, playing::frame));
+    ui.on_tapped({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |x, y| {
+            if let Some(ui) = ui.upgrade() {
+                playing::tapped(&state, &ui, x, y);
+            }
+        }
+    });
     ui.on_resized(with(&state, &ui, |s, ui| {
         if ui.get_view_width() == s.borrow().size.0 {
             // Taller or shorter only: the same page, more or less of it.
@@ -383,6 +422,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
             return;
         }
     };
+    playing::stop(state, ui);
     leave_song(state, ui);
     let tracks: Vec<SharedString> = (document.track_names()).map(SharedString::from).collect();
     eprintln!(
@@ -407,6 +447,7 @@ fn show(state: &Shared, ui: &AppWindow, read: Result<(Document, File), String>) 
             }
         };
         s.document = Some(document);
+        s.player.new_song();
         list_recent(&s, ui);
         ui.set_tracks(ModelRc::new(VecModel::from(tracks)));
         ui.set_track(i32::try_from(s.track).unwrap_or(0));
@@ -553,6 +594,7 @@ fn draw(state: &Shared, ui: &AppWindow) {
     ui.set_view_x(x);
     ui.set_view_y(y);
     state.borrow_mut().kept_y = y;
+    playing::show_cursor(&state.borrow(), ui);
     ask_tiles(state, ui);
 }
 
@@ -642,6 +684,7 @@ mod tests {
     use crate::kept::tests::folder;
     use crate::testing::{App, file, on_window_thread};
     use slint::Model;
+    use std::cell::Cell;
 
     /// The first bar of the line of music at the top of the view.
     fn bar_on_top() -> usize {
@@ -816,6 +859,165 @@ mod tests {
             };
             assert_eq!(copy(1), b"changed since", "read again");
             assert_eq!(copy(0), b"gone.gp", "from its copy");
+        });
+    }
+
+    #[test]
+    fn a_pinch_zooms_and_is_not_a_tap() {
+        use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
+        // At once, as a slow phone hands it over, and as slow fingers do it.
+        // Fingers that land together may also rest before they move.
+        for (pause, rest) in [(0, 0), (30, 0), (120, 0), (0, 200), (30, 200)] {
+            on_window_thread(move || {
+                let app = App::new(&folder("pinch"));
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                let wait = || {
+                    if pause > 0 {
+                        app.wait(pause);
+                    }
+                };
+                let fingers = |apart: f32| [(0, 300.0 - apart), (1, 300.0 + apart)];
+                for (id, y) in fingers(50.0) {
+                    app.touch(id, 200.0, y, Started);
+                    wait();
+                }
+                app.wait(rest);
+                for step in 1..10 {
+                    for (id, y) in fingers(50.0 + 10.0 * step as f32) {
+                        app.touch(id, 200.0, y, Moved);
+                    }
+                    wait();
+                }
+                for (id, y) in fingers(140.0) {
+                    app.touch(id, 200.0, y, Ended);
+                    wait();
+                }
+                app.until("the page is drawn again", is_drawn);
+                let (s, _) = HERE.with_borrow(Clone::clone).unwrap();
+                let zoom = s.borrow().view.zoom;
+                assert!(
+                    zoom > 1.5,
+                    "zoom {zoom} with {pause} ms between moves, {rest} ms before"
+                );
+                assert!(
+                    !app.ui.get_cursor().shown,
+                    "a tap, at {pause} and {rest} ms"
+                );
+            });
+        }
+    }
+
+    /// Plays a little through the speaker and lets the window catch up.
+    fn listen(app: &App, seconds: f64) {
+        app.speaker.play(seconds);
+        // Two frames: the clock is read in one, and drawn by the next.
+        let (n, drawn) = (Rc::new(Cell::new(0)), 2);
+        app.until("frames are drawn", move |_| {
+            n.set(n.get() + 1);
+            n.get() > drawn
+        });
+    }
+
+    #[test]
+    fn plays_from_the_beat_that_was_tapped_and_pauses_where_it_is() {
+        on_window_thread(|| {
+            let app = App::new(&folder("plays"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            assert!(!app.ui.get_cursor().shown, "no cursor for who only reads");
+
+            // The song is at 120: a beat takes half a second.
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.until("the cursor is there", |ui| ui.get_cursor().shown);
+            let start = app.ui.get_cursor();
+            assert!(app.speaker.play(0.1) > 0.0, "it sounds");
+            listen(&app, 0.5);
+            let next = app.ui.get_cursor();
+            assert!(next.x > start.x && next.top == start.top, "it moves");
+            app.press("Pause");
+            let paused = app.ui.get_cursor();
+            assert!(!app.ui.get_playing() && paused.shown);
+            assert_eq!(app.speaker.play(1.0), 0.0, "silence");
+            assert_eq!(app.ui.get_cursor(), paused, "the cursor stays");
+
+            // A tap on the second line of music.
+            app.ui
+                .invoke_tapped(paused.x, paused.top + paused.height * 2.5);
+            let tapped = app.ui.get_cursor();
+            assert!(tapped.top > paused.top, "{tapped:?} {paused:?}");
+            app.press("Play");
+            app.until("it plays there", |ui| ui.get_playing());
+            app.speaker.until_open(true);
+            listen(&app, 0.2);
+            let there = app.ui.get_cursor();
+            assert!(there.top == tapped.top && there.x >= tapped.x);
+            // And a tap while it plays.
+            app.ui.invoke_tapped(start.x, start.top + 5.0);
+            listen(&app, 0.2);
+            assert_eq!(app.ui.get_cursor().top, start.top);
+            assert!(app.ui.get_playing());
+        });
+    }
+
+    #[test]
+    fn the_page_turns_with_the_music_unless_the_user_looks_elsewhere() {
+        on_window_thread(|| {
+            let app = App::new(&folder("turns"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.until("the cursor is there", |ui| ui.get_cursor().shown);
+            // 45 bars of two seconds: far below the first screen.
+            listen(&app, 90.0);
+            app.until("the page has turned", |ui| ui.get_view_y() < 0.0);
+            let in_sight = |ui: &AppWindow| {
+                let (c, y) = (ui.get_cursor(), -ui.get_view_y());
+                c.top >= y && c.top + c.height <= y + ui.get_view_height()
+            };
+            assert!(in_sight(&app.ui));
+            // Back to the top by hand: it stays there for the rest of the
+            // line, and turns with the next.
+            app.ui.set_view_y(0.0);
+            listen(&app, 0.1);
+            assert_eq!(app.ui.get_view_y(), 0.0);
+            listen(&app, 12.0);
+            app.until("the next line turns it", in_sight);
+        });
+    }
+
+    #[test]
+    fn the_song_ends_and_plays_again_from_its_start() {
+        on_window_thread(|| {
+            let app = App::new(&folder("ends"));
+            app.open("song.gp");
+            app.until("the song is drawn", is_drawn);
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.until("the cursor is there", |ui| ui.get_cursor().shown);
+            let start = app.ui.get_cursor();
+            listen(&app, 321.0);
+            app.until("it ended", |ui| !ui.get_playing());
+            assert_eq!(app.ui.get_cursor(), start);
+        });
+    }
+
+    #[test]
+    fn leaving_or_opening_another_song_stops_the_sound() {
+        on_window_thread(|| {
+            let app = App::new(&folder("stops"));
+            app.open("song.gp");
+            app.press("Play");
+            app.speaker.until_open(true);
+            leaving();
+            app.speaker.until_open(false);
+            assert!(!app.ui.get_playing());
+            app.press("Play");
+            app.speaker.until_open(true);
+            app.open("other.gp");
+            assert!(!app.ui.get_playing() && !app.ui.get_cursor().shown);
         });
     }
 

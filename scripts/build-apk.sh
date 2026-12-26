@@ -30,8 +30,10 @@ stage="$(mktemp -d)"
 trap 'rm -rf "$stage"' EXIT
 mkdir -p "$stage/assets" "$stage/lib/$abi" "$stage/classes" "$(dirname "$out")"
 python3 scripts/pack-plugins.py --target "$target" --out "$stage/assets/plugins"
-(cd "$stage/assets" && sha256sum plugins/* | sha256sum) > "$stage/plugins.sha256"
-mv "$stage/plugins.sha256" "$stage/assets/"
+# The sound set, a file of its own beside its licence.
+cp -r assets/soundfonts "$stage/assets/"
+(cd "$stage/assets" && sha256sum plugins/* soundfonts/* | sha256sum) > "$stage/digest"
+mv "$stage/digest" "$stage/assets/"
 
 cargo build --release --locked --target "$target" -p oxiguitar-android
 cp "target/$target/release/liboxiguitar.so" "$stage/lib/$abi/"

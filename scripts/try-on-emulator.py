@@ -28,7 +28,7 @@ APP = "io.github.mateusrdp.oxiguitar"
 DOWNLOADS = "/sdcard/Download"
 SONGS = [*sorted((ROOT / "fixtures").glob("oxiguitar-test-song.*")), ROOT / "fixtures/long-song.gp", ROOT / "fixtures/band.mid"]
 # The buttons of the bar, in order, and its colour and height (app/ui).
-BUTTONS = ["files", "tracks", "pages", "dark", "hide"]
+BUTTONS = ["hide", "files", "tracks", "pages", "dark", "play"]
 BAR = (0x2B, 0x2C, 0x30)
 DARK = (0x1E, 0x1F, 0x22)
 LINE = 52
@@ -189,7 +189,7 @@ def pinch():
         (folder / f"{i:02}").write_bytes(step)
     shell("rm -rf /data/local/tmp/pinch")
     adb("push", str(folder), "/data/local/tmp/pinch")
-    shell(f"for f in /data/local/tmp/pinch/*; do cat $f > {device[1]}; sleep 0.03; done")
+    shell(f"for f in /data/local/tmp/pinch/*; do cat $f > {device[1]}; sleep 0.08; done")
     return True
 
 
@@ -233,8 +233,54 @@ def buttons():
     push("hide")
     hidden = shot("5-hidden")
     expect("puts the buttons away", page_part(hidden) > page_part(third))
-    tap(third.width - 30 * density(), sum(bar(third)) / 2)
+    tap(LINE / 2 * density(), sum(bar(third)) / 2)
     expect("brings the buttons back", changed(third, shot("now")) < 0.01)
+
+
+CURSOR = (0x42, 0x85, 0xF4)
+
+
+def cursor(image):
+    """Where the player's line is on the screen: its x and its middle, or None."""
+    off = ImageChops.difference(image, Image.new("RGB", image.size, CURSOR)).split()
+    worst = ImageChops.lighter(ImageChops.lighter(off[0], off[1]), off[2])
+    box = worst.point(lambda v: 255 if v < 8 else 0).getbbox()
+    return ((box[0] + box[2]) / 2, (box[1] + box[3]) / 2) if box else None
+
+
+def playing():
+    """The player, on the phone's own output."""
+    expect("opens a song to play", hand_over("band.mid"))
+    time.sleep(2)
+    expect("shows no cursor to who only reads", cursor(shot("now")) is None)
+    push("play")
+    time.sleep(2)
+    first = shot("6-playing")
+    expect("plays, with a cursor", cursor(first) is not None)
+    streams = shell("dumpsys media.audio_flinger")
+    expect("a sound output is open", re.search(r"AAudio|FastMixer|Output thread", streams))
+    time.sleep(3)
+    second = shot("6-playing-on")
+    expect("the cursor moves", cursor(second) not in (None, cursor(first)))
+    push("play")
+    paused = shot("6-paused")
+    time.sleep(1)
+    expect("pauses where it is", cursor(paused) and cursor(paused) == cursor(shot("now")))
+    # The fourth line of music, about.
+    tap(second.width / 2, second.height / 2)
+    moved = cursor(shot("6-moved"))
+    expect("a tap moves the cursor", moved and moved[1] > second.height * 0.4)
+    push("play")
+    time.sleep(2)
+    shot("6-playing-there")
+    expect("plays on from there", cursor(shot("now")) not in (None, moved))
+    shell("input keyevent HOME")
+    time.sleep(2)
+    start()
+    time.sleep(3)
+    left = shot("6-left")
+    time.sleep(1)
+    expect("stops when the app is left", cursor(left) and cursor(left) == cursor(shot("now")))
 
 
 def coming_back():
@@ -318,26 +364,28 @@ def main():
     if pinch():
         time.sleep(3)
         zoomed = shot("4-pinched")
+        expect("two fingers are not a tap", cursor(zoomed) is None)
         expect("zooms with a pinch", changed(scrolled, zoomed) > 0.02 and page_part(zoomed) > 0.4)
     else:
         print("skip  zooms with a pinch: this image has no touch screen for two fingers")
 
     buttons()
+    playing()
 
     shell("settings put system accelerometer_rotation 0")
     shell("settings put system user_rotation 1")
     time.sleep(4)
-    turned = shot("6-turned")
+    turned = shot("7-turned")
     expect("fills the screen when turned", running() and turned.width > turned.height and page_part(turned) > 0.4)
     shell("settings put system user_rotation 0")
     time.sleep(3)
 
     adb("logcat", "-c")
     push("files")
-    files = shot("7-files")
+    files = shot("8-files")
     # The last line of the sheet opens the picker.
     tap(files.width / 2, bar(files)[1] - (1.5 * LINE + 8) * density(), 6)
-    shot("7-picker")
+    shot("8-picker")
     expect("opens a file from the picker", pick("band.mid") and logged("opened band.mid"))
     time.sleep(2)
     shot("8-picked")
@@ -346,10 +394,14 @@ def main():
     expect("opens files after leaving with Back", hand_over("oxiguitar-test-song.gp5"))
 
     (out / "now.png").unlink(missing_ok=True)
+    # The last song is still being drawn, and a crash takes a moment to be
+    # written down.
+    time.sleep(3)
+    alive = running()
     log = adb("logcat", "-d")
     (out / "logcat.txt").write_text(log)
     wrong = [line for line in log.splitlines() if re.search(r"panicked|FATAL EXCEPTION|Fatal signal|ended:", line)]
-    expect("nothing crashed", running() and not wrong)
+    expect("nothing crashed", alive and not wrong)
     print("\n".join(wrong[:20]))
     print(f"{len(failures)} failed")
     return 1 if failures else 0

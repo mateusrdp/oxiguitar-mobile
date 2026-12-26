@@ -18,11 +18,16 @@ button there too.
 | Opens a file whatever another app called it, and says why when it can't | `a_file_with_the_wrong_name_still_opens`, `says_why_a_file_does_not_open` |
 | Opens a file from the file picker or another app, also before the app has started | `a_file_given_before_the_window_waits_for_it` |
 | The page as wide as the screen, drawn in tiles around what is in sight | `a_page_is_engraved_and_its_tiles_drawn`, `only_the_newest_request_counts`, `visible_tiles_centre_first_and_skip_gaps` |
-| Pinch to zoom: the bars flow again at the new size, at the same place in the song | `a_new_layout_keeps_the_place_in_the_song`, `the_top_of_the_song_stays_the_top` |
+| Pinch to zoom: the bars flow again at the new size, at the same place in the song | `a_pinch_zooms_and_is_not_a_tap`, `a_new_layout_keeps_the_place_in_the_song`, `the_top_of_the_song_stays_the_top` |
 | One track at a time, chosen from a list: tablature where the track has one, else the staff | `a_page_shows_one_track_on_paper_or_on_one_long_sheet`, `every_layout_and_track_keeps_the_place_in_the_song`, `a_track_without_a_name_goes_by_its_number` |
 | Two layouts: one long page as wide as the screen, or sheets of paper | `a_page_shows_one_track_on_paper_or_on_one_long_sheet`, `every_layout_and_track_keeps_the_place_in_the_song`, `the_place_counts_the_sheets_above` |
 | A dark page | `a_page_is_engraved_and_its_tiles_drawn`, `the_dark_page_and_the_layout_stay_for_the_next_time` |
 | The layout, the zoom and the dark page are remembered | `the_look_of_the_page_is_remembered`, `the_dark_page_and_the_layout_stay_for_the_next_time`, `a_damaged_settings_file_is_left_alone` |
 | Every button and list can be put away; Back closes a list | `everything_over_the_page_can_be_put_away` |
 | The last eight songs in a list, by title, each opening where it was left: as its file now is or, when that is gone, from the app's own copy | `recent_songs_open_from_their_copies_where_they_were_left`, `a_recent_file_is_read_again_or_opens_from_its_copy`, `a_file_is_known_by_its_address_or_by_what_is_in_it`, `only_a_few_songs_are_remembered`, `a_song_without_a_title_goes_by_its_file`, `songs_with_one_title_go_by_their_files` |
+| Plays with nothing added: every instrument and the drums, with the MIDI plugin and a sound set the app comes with | `plays_every_track_with_the_sounds_the_app_comes_with`, `a_song_is_made_ready_once_and_the_output_opens_for_it` |
+| Play and pause from one button. The cursor follows the audio clock: it shows the beat that is heard | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_line_moves_with_the_time_between_columns`, `the_beat_heard_is_boxed_across_its_system`, `the_song_ends_and_plays_again_from_its_start` |
+| A tap on the page moves there, playing or not | `plays_from_the_beat_that_was_tapped_and_pauses_where_it_is`, `the_cursor_waits_for_the_sound_after_a_jump` |
+| The page turns with the music, unless the user looks elsewhere | `the_page_turns_with_the_music_unless_the_user_looks_elsewhere`, `the_page_turns_only_near_an_edge` |
+| The output is open only while something sounds, and stops when the app is left | `the_output_closes_once_the_last_notes_have_rung_out`, `leaving_or_opening_another_song_stops_the_sound` |
 | Coming back, also after the system ended the app, shows the same song, track and place | `coming_back_shows_the_same_song_at_the_same_place`, `a_song_that_never_came_back_is_not_tried_at_every_start` |
