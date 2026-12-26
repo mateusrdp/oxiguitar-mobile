@@ -57,6 +57,6 @@ key="$PWD/target/debug.keystore"
     -keysize 2048 -validity 365 -dname "CN=OxiGuitar debug" 2> /dev/null
 "$tools/apksigner" sign --ks "$key" --ks-pass pass:android "$out"
 
-python3 scripts/check-apk.py "$out" --abi "$abi" --version "$version"
+python3 scripts/check_apk.py "$out" --abi "$abi" --version "$version"
 echo "$out: $(stat -c %s "$out") bytes"
 unzip -v "$out"

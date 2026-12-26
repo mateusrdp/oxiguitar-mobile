@@ -24,18 +24,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "scripts"))
+from check_apk import TOOLS, newest  # noqa: E402
 from version_code import version_code  # noqa: E402
 
-SDK = Path(os.environ["ANDROID_HOME"])
-
-
-def newest(folder, name):
-    """The highest version in a folder of the SDK, without betas and extensions."""
-    found = [p for p in (SDK / folder).iterdir() if re.fullmatch(name, p.name)]
-    return max(found, key=lambda p: [int(n) for n in re.findall(r"\d+", p.name)])
-
-
-TOOLS, PLATFORM = newest("build-tools", r"[\d.]+"), newest("platforms", r"android-[\d.]+")
+PLATFORM = newest("platforms", r"android-[\d.]+")
 APP = "io.github.mateusrdp.oxiguitar"
 
 
@@ -122,7 +114,7 @@ class Release(unittest.TestCase):
         self.assertEqual(self.certificates(self.signed(debug, self.key)), [self.key.fingerprint])
 
     def check(self, apk, *options, version="1.2.3"):
-        return run(sys.executable, ROOT / "scripts/check-apk.py", apk, "--abi", "arm64-v8a", "--version", version, *options)
+        return run(sys.executable, ROOT / "scripts/check_apk.py", apk, "--abi", "arm64-v8a", "--version", version, *options)
 
     def refused(self, why, apk, *options, **asked):
         code, said = self.check(apk, *options, **asked)

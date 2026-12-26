@@ -3,7 +3,7 @@
 # Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 """Check that an APK is what a release has to be, and fail if it isn't.
 
-    ANDROID_HOME=... python3 scripts/check-apk.py APK --abi ABI --version VERSION
+    ANDROID_HOME=... python3 scripts/check_apk.py APK --abi ABI --version VERSION
         [--certificate FILE] [--before APK]
 
 Always: one valid signature, this app for this processor and version, no
@@ -156,7 +156,7 @@ def main():
         *(check_update(asked.apk, asked.before) if asked.before else ()),
     ]
     for sentence in wrong:
-        print(f"check-apk.py: {asked.apk.name}: {sentence}", file=sys.stderr)
+        print(f"check_apk.py: {asked.apk.name}: {sentence}", file=sys.stderr)
     if not wrong:
         print(f"{asked.apk.name} is right")
     return 1 if wrong else 0
