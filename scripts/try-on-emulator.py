@@ -791,12 +791,16 @@ def pick(name):
     press('text="Downloads"')
     # In the picker for folders it is a folder of the phone's storage.
     press('text="Download"')
-    for _ in range(3):
-        if press(wanted):
-            return True
+    seen = None
+    while not press(wanted):
+        # What `press` has just looked at. It stays the same at the list's end.
+        listed = shell("cat /sdcard/ui.xml")
+        if listed == seen:
+            return False
+        seen = listed
         shell("input swipe 500 1600 500 600 300")
         time.sleep(2)
-    return False
+    return True
 
 
 def write_a_note(fret):
