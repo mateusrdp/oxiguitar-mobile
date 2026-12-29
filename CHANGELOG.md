@@ -10,7 +10,7 @@
 
 ### Security
 
-- zbus 5.19.1 (RUSTSEC-2026-0724) and field-offset 0.3.8, whose earlier version was withdrawn. zbus is only in the desktop window that developers try the app in, never in the APK.
+- zbus 5.19.2 and zvariant 5.15.2 (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741) and field-offset 0.3.8, whose earlier version was withdrawn. zbus and zvariant are only in the desktop window that developers try the app in, never in the APK.
 
 ## [1.0.0] - 2026-12-26
 
