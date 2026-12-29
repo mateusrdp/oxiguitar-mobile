@@ -2,11 +2,6 @@
 
 ## [Unreleased]
 
-### Security
-
-- **zbus 5.19.1** (RUSTSEC-2026-0724): a message with an unknown header field could cut a program off from D-Bus. Only the desktop window for trying changes uses it, never the app on Android.
-- **field-offset 0.3.8**: the version we used was yanked from crates.io.
-
 ## [1.0.0] - 2026-12-26
 
 ### Added
