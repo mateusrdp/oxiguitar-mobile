@@ -1,6 +1,6 @@
 # OxiGuitar for Android
 
-Reads Guitar Pro and MIDI files on a tablet or a phone, and is made for the music stand. The page scrolls by itself, the screen stays on, several tracks can be seen at once, and there is a mode for eInk screens. It plays the song too, and a pencil lets you make small changes before a show.
+Reads Guitar Pro, MIDI and alphaTex files on a tablet or a phone, and is made for the music stand. The page scrolls by itself, the screen stays on, several tracks can be seen at once, and there is a mode for eInk screens. It plays the song too, and a pencil lets you make small changes before a show.
 
 ![A turned tablet that scrolls by itself, with every button in one bar](images/tablet.png)
 

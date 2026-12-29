@@ -323,20 +323,32 @@ def editing():
     opened = shot("5-edit-tools")
     expect("a phone opens the other tools", bar(opened)[0] < bar(undone)[0] - LINE)
     # Those that are beyond the edge come with a finger along the row. There
-    # Select and its companions are the last four.
+    # Select and its companions are the last five.
     row = bottom - 2.5 * LINE * density()
     # More than it takes: a slow emulator doesn't follow a quick finger whole.
     for _ in range(4):
         shell(f"input swipe {read.width * 9 // 10} {row:.0f} {read.width // 10} {row:.0f} 300")
         time.sleep(1)
-    last = [read.width - (n + 0.5) * (LINE - 4) * density() for n in (3, 2, 1, 0)]
+    last = [read.width - (n + 0.5) * (LINE - 4) * density() for n in (4, 3, 2, 1, 0)]
     tap(last[0], row)
     selected = shot("5-edit-selected")
     expect("selects a bar, with two ends", middle_of(selected, LOOP))
     tap(last[2], row)
     tap(moved[0], moved[1] - 80 * density())
     tap(last[3], row)
-    expect("pastes what was copied", page_differs(selected, shot("5-edit-pasted")))
+    pasted = shot("5-edit-pasted")
+    expect("pastes what was copied", page_differs(selected, pasted))
+    tap(last[4], row)
+    shot("5-edit-copied")
+    said = adb("logcat", "-d", "-v", "raw", "-s", "RustStdoutStderr:V")
+    expect("copies the bar as text", running() and "not copied" not in said)
+    # Android shows what was copied, over the bar's buttons, for some seconds.
+    for _ in range(20):
+        gone = changed(pasted, shot("now")) < 0.001
+        if gone:
+            break
+        time.sleep(1)
+    expect("Android's note of it goes away", gone)
     push("undo")
     for _ in range(4):
         shell(f"input swipe {read.width // 10} {row:.0f} {read.width * 9 // 10} {row:.0f} 300")

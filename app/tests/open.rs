@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::{Arc, OnceLock};
 
+use oxiguitar_host::api::event::{Position, Selection};
 use oxiguitar_mobile::{Instruments, Prepared, RATE, Reader};
 use oxiguitar_model::Score;
 use oxiguitar_play::TrackMix;
@@ -147,6 +148,51 @@ fn opens_midi_files() {
     opens("mid");
 }
 
+#[test]
+fn opens_alphatex() {
+    opens("atex");
+}
+
+/// Through the plugin's own tool, as the desktop's menu runs it.
+#[test]
+fn copies_bars_as_alphatex() {
+    let bytes = std::fs::read(root().join("fixtures/oxiguitar-test-song.gp")).unwrap();
+    let song = reader().read("song.gp", &bytes).unwrap();
+    let place = |bar| Position { bar, beat: 0 };
+    let selection = Selection::Beats {
+        track: 0,
+        staff: 0,
+        voice: 0,
+        from: place(1),
+        to: place(2),
+    };
+    let text = reader().copy_as_text(&song.score, selection).unwrap();
+    assert!(text.starts_with('\\'), "{text}");
+    // What another app pastes is those bars, as they were.
+    let copy = reader().read("pasted.atex", text.as_bytes()).unwrap().score;
+    assert_eq!((copy.tracks.len(), copy.master_bars.len()), (1, 2));
+    let track = &song.score.tracks[0];
+    assert_eq!(copy.tracks[0].staves[0].tuning, track.staves[0].tuning);
+    let mut there = Score::clone(&song.score);
+    there.tracks.truncate(1);
+    for staff in &mut there.tracks[0].staves {
+        staff.bars = staff.bars[1..=2].to_vec();
+    }
+    assert_eq!(notes(&copy), notes(&there));
+    // Without a selection it is the caret's bar.
+    let caret = Selection::Caret {
+        track: 0,
+        staff: 0,
+        voice: 0,
+        bar: 0,
+        beat: 0,
+        string: 1,
+    };
+    let text = reader().copy_as_text(&song.score, caret).unwrap();
+    let copy = reader().read("pasted.atex", text.as_bytes()).unwrap().score;
+    assert_eq!(copy.master_bars.len(), 1);
+}
+
 /// Every track of a guitar, a bass and drums sounds with the MIDI plugin and
 /// the sound set the APK carries, alone.
 #[test]
@@ -256,7 +302,7 @@ fn a_file_with_the_wrong_name_still_opens() {
 #[test]
 fn says_why_a_file_does_not_open() {
     let why = reader().read("notes.txt", b"not a song").unwrap_err();
-    assert_eq!(why, "notes.txt isn't a Guitar Pro or MIDI file.");
+    assert_eq!(why, "notes.txt isn't a Guitar Pro, MIDI or alphaTex file.");
     // Cut short: recognised, but damaged.
     let song = std::fs::read(root().join("fixtures/oxiguitar-test-song.gp5")).unwrap();
     let why = reader().read("cut.gp5", &song[..200]).unwrap_err();

@@ -40,6 +40,14 @@ A tablet shows these at once. On a phone, the button at the end of the strip ope
 
 Rhythm, effects and Delete then go for everything that is selected.
 
+## Into a note or a message
+
+| | |
+| --- | --- |
+| ![copy-text](images/icons/copy-text.svg) | Copies the bars as text |
+
+It takes the bars of what is selected, or the caret's bar, and puts them on Android's clipboard as [alphaTex](https://alphatab.net/docs/alphatex/introduction), a way to write tablature as text. Paste it anywhere. In an `alphatex` code block in [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian) it shows as a score. What alphaTex has no place for, such as the colour of a bar, stays behind.
+
 ## Saving
 
 Your changes are kept in the app as you make them, even when the battery dies. A pencil in the list of songs marks those that are in no file yet.

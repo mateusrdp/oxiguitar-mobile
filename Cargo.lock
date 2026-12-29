@@ -103,7 +103,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -1006,7 +1006,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -2541,6 +2541,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mobile-plugin-alphatex"
+version = "1.0.0"
+dependencies = [
+ "oxiguitar-alphatex-plugin",
+]
+
+[[package]]
 name = "mobile-plugin-gp"
 version = "1.0.0"
 dependencies = [
@@ -3186,6 +3193,25 @@ checksum = "7e27344bab6bd370563c941d3bc338c1af8c6b93245abbe4a9a75f7c03a8c41f"
 dependencies = [
  "futures-core",
  "pin-project-lite",
+]
+
+[[package]]
+name = "oxiguitar-alphatex"
+version = "1.0.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-alphatex?tag=v1.0.0#ef8d7ae2840a5c33a2e48b0c3785959e368f4b33"
+dependencies = [
+ "oxiguitar-model",
+]
+
+[[package]]
+name = "oxiguitar-alphatex-plugin"
+version = "1.0.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-alphatex?tag=v1.0.0#ef8d7ae2840a5c33a2e48b0c3785959e368f4b33"
+dependencies = [
+ "oxiguitar-alphatex",
+ "oxiguitar-model",
+ "oxiguitar-plugin",
+ "serde_json",
 ]
 
 [[package]]
@@ -3983,7 +4009,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4500,7 +4526,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]

@@ -9,6 +9,7 @@ use std::sync::Arc;
 use oxiguitar_edit::{
     Caret, Clip, Command, Effect, History, Paste, Region, Selection, VOICES, onsets,
 };
+use oxiguitar_host::api::event::{Position, Selection as Told};
 use oxiguitar_layout::Hits;
 use oxiguitar_model::{
     Bar, Beat, BeatKind, Bend, BendPoint, MasterBar, Note, NotePlace, Pitch, Ratio, Score, Slide,
@@ -108,6 +109,40 @@ impl Editor {
             (to, beat)
         };
         std::mem::replace(end, beat) != beat
+    }
+
+    /// What is selected, or the caret, as plugins are told of it.
+    pub(crate) fn told(&self) -> Option<Told> {
+        let n = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+        let place = |(bar, beat)| Position {
+            bar: n(bar),
+            beat: n(beat),
+        };
+        let caret = self.caret?;
+        Some(match self.selection {
+            Some(Selection::Beats {
+                track,
+                staff,
+                voice,
+                from,
+                to,
+            }) => Told::Beats {
+                track: n(track),
+                staff: n(staff),
+                voice: n(voice),
+                from: place(from),
+                to: place(to),
+            },
+            // The app selects beats only.
+            _ => Told::Caret {
+                track: n(caret.track),
+                staff: n(caret.staff),
+                voice: n(caret.voice),
+                bar: n(caret.bar),
+                beat: n(caret.beat),
+                string: caret.string,
+            },
+        })
     }
 
     /// Whether there is anything to copy.

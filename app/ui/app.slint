@@ -54,7 +54,7 @@ export struct Caret {
 }
 
 // What the pencil does besides writing notes.
-export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, hammer, slide, bend, mute, delete, select, cut, copy, paste }
+export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, hammer, slide, bend, mute, delete, select, cut, copy, paste, copy-text }
 
 // What the caret's note and beat are.
 export struct Marks {
@@ -233,7 +233,7 @@ export component AppWindow inherits Window {
         tool == Tool.rest ? root.marks.rest : tool == Tool.tie ? root.marks.tie : tool == Tool.dot ? root.marks.dot : tool == Tool.triplet ? root.marks.triplet : tool == Tool.hammer ? root.marks.hammer : tool == Tool.slide ? root.marks.slide : tool == Tool.bend ? root.marks.bend : tool == Tool.mute ? root.marks.mute : tool == Tool.select && root.loop.length > 0
     }
     pure function able(tool: Tool) -> bool {
-        root.edits && (tool == Tool.cut || tool == Tool.copy ? root.can-copy : tool == Tool.hammer || tool == Tool.slide || tool == Tool.bend || tool == Tool.mute ? root.can-mark : tool != Tool.paste || root.can-paste)
+        root.edits && (tool == Tool.cut || tool == Tool.copy || tool == Tool.copy-text ? root.can-copy : tool == Tool.hammer || tool == Tool.slide || tool == Tool.bend || tool == Tool.mute ? root.can-mark : tool != Tool.paste || root.can-paste)
     }
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
@@ -560,6 +560,14 @@ export component AppWindow inherits Window {
                 enabled: root.worked;
                 clicked => { root.save(); }
             }
+            if root.editing && root.large: IconButton {
+                x: bar.start-x + (root.pencil-at + 8) * bar.step-x;
+                y: bar.start-y + (root.pencil-at + 8) * bar.step-y;
+                icon: Icons.copy-text;
+                label: "Copy as alphaTex";
+                enabled: root.able(Tool.copy-text);
+                clicked => { root.use-tool(Tool.copy-text); }
+            }
             if !root.editing && !root.screen-in: IconButton {
                 x: bar.start-x + root.screen-at * bar.step-x;
                 y: bar.start-y + root.screen-at * bar.step-y;
@@ -660,7 +668,7 @@ export component AppWindow inherits Window {
                 height: parent.height;
                 wide: root.wide;
                 spread: true;
-                count: root.large ? 14 : 18;
+                count: root.large ? 14 : 19;
 
                 for tool[i] in [
                     { tool: Tool.left, icon: Icons.left, label: "Beat before" },
@@ -694,6 +702,7 @@ export component AppWindow inherits Window {
                     { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
                     { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
                     { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
+                    { tool: Tool.copy-text, icon: Icons.copy-text, label: "Copy as alphaTex" },
                 ]: StripButton {
                     wide: root.wide;
                     index: 14 + i;
