@@ -496,6 +496,7 @@ pub(crate) fn window(
     }));
     ui.set_tiles(state.borrow().shown.clone().into());
     show_view(&state.borrow(), &ui);
+    ui.set_language(kept::get(&state.borrow().settings, editing::LANGUAGE));
     HERE.set(Some((state.clone(), ui.as_weak())));
 
     ui.on_open(system.pick);

@@ -338,14 +338,18 @@ def editing():
     tap(last[3], row)
     pasted = shot("5-edit-pasted")
     expect("pastes what was copied", page_differs(selected, pasted))
-    # The bar and the rows over it. The app's own sentence is above them.
-    buttons = (0, int(bottom - 3 * LINE * density()), read.width, int(bottom))
-    # The left half of the sheet is MusicXML, the right one alphaTex.
-    for language, half in (("musicxml", 1), ("alphatex", 3)):
+    # The bar and the strip, without the row of the combobox, whose icon changes,
+    # and what is over it, where its list opens.
+    buttons = (0, int(bottom - 2 * LINE * density()), read.width, int(bottom))
+    # The list's lines from the lowest: alphaTex is the last of the two.
+    for language, line in (("alphatex", 0), ("musicxml", 1)):
+        closed = shot("now")
         tap(last[4], row)
-        asked = shot(f"5-edit-copy-{language}")
-        expect("asks in which language to copy the bar", bar(asked)[0] < bar(pasted)[0] - LINE / 2 * density())
-        tap(read.width * half / 4, bottom - (3.5 * LINE + 8) * density())
+        opened = shot(f"5-edit-copy-{language}")
+        picked = (last[4], row - (LINE / 2 + 8 + (line + 0.5) * LINE) * density())
+        above = (int(last[3]), int(row - (2.5 * LINE + 8) * density()), read.width, int(row - LINE * density()))
+        expect("the list opens over its button", ImageChops.difference(closed.crop(above), opened.crop(above)).getbbox())
+        tap(*picked)
         shot(f"5-edit-copied-{language}")
         said = adb("logcat", "-d", "-v", "raw", "-s", "RustStdoutStderr:V")
         expect(f"copies the bar as {language}", running() and "not copied" not in said)
@@ -355,7 +359,7 @@ def editing():
             if gone:
                 break
             time.sleep(1)
-        expect("Android's note of it goes away, and the sheet is closed", gone)
+        expect("Android's note of it goes away", gone)
     push("undo")
     for _ in range(4):
         shell(f"input swipe {read.width // 10} {row:.0f} {read.width * 9 // 10} {row:.0f} 300")

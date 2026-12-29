@@ -2,7 +2,7 @@
 // Copyright (C) 2026 Mateus Rocha de Paula and the OxiGuitar contributors
 
 import { Icon, Icons } from "icons.slint";
-import { Bar, Choice, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip, StripButton } from "parts.slint";
+import { Bar, Choice, DropList, Group, IconButton, Ink, Key, Lines, Look, LoopEnd, Roll, Sheet, SoundLine, SoundRow, Strip, StripButton } from "parts.slint";
 
 export { Ink, Look }
 
@@ -54,7 +54,7 @@ export struct Caret {
 }
 
 // What the pencil does besides writing notes.
-export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, hammer, slide, bend, mute, delete, select, cut, copy, paste, copy-text }
+export enum Tool { left, up, down, right, rest, tie, longer, shorter, dot, triplet, hammer, slide, bend, mute, delete, select, cut, copy, paste }
 
 // What the caret's note and beat are.
 export struct Marks {
@@ -72,7 +72,8 @@ export struct Marks {
 export enum Panel { none, files, tracks, sounds, save, copy }
 
 // The languages in which bars are copied as text, for another app.
-export enum Language { alphatex, musicxml }
+@rust-attr(derive(serde::Deserialize, serde::Serialize))
+export enum Language { musicxml, alphatex }
 
 // The second bar of buttons, beside the first: one at a time, as each takes a
 // line of music from the page.
@@ -164,6 +165,13 @@ export component AppWindow inherits Window {
     // the frets alone, and opens the other tools when they are asked for.
     in-out property <bool> tools: true;
     in-out property <bool> more;
+    // The one that is picked in the combobox for copying as text, its names in
+    // the order of the languages, and where that is in the window while its
+    // list is open.
+    in property <Language> language;
+    property <[string]> languages: ["MusicXML", "alphaTex"];
+    property <string> language-icon: root.language == Language.musicxml ? Icons.copy-musicxml : Icons.copy-alphatex;
+    property <Point> drop-at;
     // Nothing is changed while it plays or scrolls.
     property <bool> edits: root.editing && !root.playing && !root.scrolling;
 
@@ -219,6 +227,17 @@ export component AppWindow inherits Window {
 
     changed panel => { root.covered(self.panel != Panel.none); }
 
+    function open-languages(at: Point) {
+        root.drop-at = at;
+        root.panel = Panel.copy;
+    }
+    // The button is somewhere else then.
+    changed width => {
+        if (root.panel == Panel.copy) {
+            root.panel = Panel.none;
+        }
+    }
+
     // Moves with every frame the screen shows, and only while something does.
     // Never on an eInk screen, which sleeps from one line of music to the next.
     property <duration> tick: !Look.still && (root.playing || root.scrolling) ? animation-tick() : 0ms;
@@ -237,7 +256,7 @@ export component AppWindow inherits Window {
         tool == Tool.rest ? root.marks.rest : tool == Tool.tie ? root.marks.tie : tool == Tool.dot ? root.marks.dot : tool == Tool.triplet ? root.marks.triplet : tool == Tool.hammer ? root.marks.hammer : tool == Tool.slide ? root.marks.slide : tool == Tool.bend ? root.marks.bend : tool == Tool.mute ? root.marks.mute : tool == Tool.select && root.loop.length > 0
     }
     pure function able(tool: Tool) -> bool {
-        root.edits && (tool == Tool.cut || tool == Tool.copy || tool == Tool.copy-text ? root.can-copy : tool == Tool.hammer || tool == Tool.slide || tool == Tool.bend || tool == Tool.mute ? root.can-mark : tool != Tool.paste || root.can-paste)
+        root.edits && (tool == Tool.cut || tool == Tool.copy ? root.can-copy : tool == Tool.hammer || tool == Tool.slide || tool == Tool.bend || tool == Tool.mute ? root.can-mark : tool != Tool.paste || root.can-paste)
     }
 
     // The bar is where the thumb is: at the bottom of a tall window, at the
@@ -567,10 +586,12 @@ export component AppWindow inherits Window {
             if root.editing && root.large: IconButton {
                 x: bar.start-x + (root.pencil-at + 8) * bar.step-x;
                 y: bar.start-y + (root.pencil-at + 8) * bar.step-y;
-                icon: Icons.copy-text;
+                icon: root.language-icon;
                 label: "Copy as text";
-                enabled: root.able(Tool.copy-text);
-                clicked => { root.use-tool(Tool.copy-text); }
+                value: root.languages[root.language == Language.musicxml ? 0 : 1];
+                on: root.panel == Panel.copy;
+                enabled: root.able(Tool.copy);
+                clicked => { root.open-languages(self.absolute-position); }
             }
             if !root.editing && !root.screen-in: IconButton {
                 x: bar.start-x + root.screen-at * bar.step-x;
@@ -706,7 +727,6 @@ export component AppWindow inherits Window {
                     { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
                     { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
                     { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
-                    { tool: Tool.copy-text, icon: Icons.copy-text, label: "Copy as text" },
                 ]: StripButton {
                     wide: root.wide;
                     index: 14 + i;
@@ -717,6 +737,18 @@ export component AppWindow inherits Window {
                     enabled: root.able(tool.tool);
                     on: root.lit(tool.tool);
                     clicked => { root.use-tool(tool.tool); }
+                }
+                if !root.large: StripButton {
+                    wide: root.wide;
+                    index: 18;
+                    start: box.start;
+                    step: box.step;
+                    icon: root.language-icon;
+                    label: "Copy as text";
+                    value: root.languages[root.language == Language.musicxml ? 0 : 1];
+                    on: root.panel == Panel.copy;
+                    enabled: root.able(Tool.copy);
+                    clicked => { root.open-languages(self.absolute-position); }
                 }
             }
         }
@@ -946,24 +978,20 @@ export component AppWindow inherits Window {
             }
         }
 
-        // For which app the bars are copied. Beside it nothing is.
-        if root.panel == Panel.copy: Sheet {
+        // The combobox's list. A tap anywhere else closes it and does nothing
+        // else, on the buttons that it covers too.
+        if root.panel == Panel.copy: TouchArea {
+            clicked => { root.panel = Panel.none; }
+        }
+        if root.panel == Panel.copy: DropList {
             wide: root.wide;
-            room-width: view.width;
-            room-height: view.height;
-            wanted: Look.touch;
-
-            HorizontalLayout {
-                for language in [
-                    { language: Language.musicxml, name: "MusicXML" },
-                    { language: Language.alphatex, name: "alphaTex" },
-                ]: Choice {
-                    icon: Icons.copy;
-                    text: language.name;
-                    label: "Copy as " + language.name;
-                    clicked => { root.copy-as(language.language); }
-                }
-            }
+            at-x: root.drop-at.x - area.x;
+            at-y: root.drop-at.y - area.y;
+            room-width: area.width;
+            room-height: area.height;
+            names: root.languages;
+            chosen: root.language == Language.musicxml ? 0 : 1;
+            picked(i) => { root.copy-as(i == 0 ? Language.musicxml : Language.alphatex); }
         }
 
         if root.panel == Panel.tracks: Sheet {

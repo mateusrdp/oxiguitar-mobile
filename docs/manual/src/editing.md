@@ -44,9 +44,10 @@ Rhythm, effects and Delete then go for everything that is selected.
 
 | | |
 | --- | --- |
-| ![copy-text](images/icons/copy-text.svg) | Copies the bars as text |
+| ![copy-musicxml](images/icons/copy-musicxml.svg) | Copies the bars as MusicXML |
+| ![copy-alphatex](images/icons/copy-alphatex.svg) | Copies the bars as alphaTex |
 
-It takes the bars of what is selected, or the caret's bar, and asks how to write them:
+This is one button with a list, which opens over it. Pick one of the two, and the bars of what is selected, or the caret's bar, are copied. The button then shows the one you picked last, which has a tick in the list. Pick it again to copy again.
 
 - **MusicXML** is for a note in [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian). Paste it on an empty line, and with the OxiGuitar plugin there the note shows those bars. There is nothing to type around it.
 - **[alphaTex](https://alphatab.net/docs/alphatex/introduction)** is shorter, and people can read it. Paste it anywhere. In an `alphatex` code block in Obsidian it shows as a score too.
