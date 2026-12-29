@@ -2,6 +2,11 @@
 
 ## [Unreleased]
 
+### Added
+
+- alphaTex files (`.atex`, `.alphatex`) open and are saved, through the desktop's own plugin. alphaTex is the text format of [alphaTab](https://alphatab.net), by Daniel Kuschny and contributors.
+- A button beside those for editing copies the selected bars as alphaTex to Android's clipboard, to paste into a note or a message.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added

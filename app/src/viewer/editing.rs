@@ -174,6 +174,7 @@ pub(super) fn use_tool(state: &Shared, ui: &AppWindow, tool: Tool) {
         Tool::Cut => change(state, ui, Editor::cut),
         Tool::Copy => copy(state, ui),
         Tool::Paste => change(state, ui, Editor::paste),
+        Tool::CopyText => copy_as_text(state, ui),
     }
 }
 
@@ -219,6 +220,19 @@ fn copy(state: &Shared, ui: &AppWindow) {
         editor.copy(&d.score);
     }
     show(&s, ui);
+}
+
+/// Puts the bars of what is selected, or the caret's, on the system's
+/// clipboard as alphaTex, for another app.
+fn copy_as_text(state: &Shared, ui: &AppWindow) {
+    let s = state.borrow();
+    let (Some(d), Some(selection)) = (&s.document, s.editor.told()) else {
+        return;
+    };
+    match (s.copy_as_text)(&d.score, selection) {
+        Ok(text) => (s.copy)(&text),
+        Err(why) => ui.set_message(why.into()),
+    }
 }
 
 /// Where the selected beats are, a stretch for each line of music.
@@ -1014,6 +1028,7 @@ mod tests {
         "Cut",
         "Copy",
         "Paste",
+        "Copy as alphaTex",
     ];
 
     /// Which beats are selected.
@@ -1239,6 +1254,48 @@ mod tests {
                 (vec![(1, 5)], vec![(1, 7)], vec![(1, 3)])
             );
             score().check_structure().unwrap();
+        });
+    }
+
+    #[test]
+    fn bars_are_copied_as_text_for_another_app() {
+        use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
+        on_window_thread(|| {
+            for (width, height) in [(800, 1280), (411, 860)] {
+                let app = App::sized(&folder("as-text"), width, height);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                app.press("Edit");
+                if width < 600 {
+                    app.press("More tools");
+                    app.frames();
+                    // The last of a row that scrolls, over the strip's.
+                    let y = height as f32 - 2.5 * 52.0;
+                    for _ in 0..3 {
+                        app.touch(0, 390.0, y, Started);
+                        for step in 1..=10 {
+                            app.touch(0, 390.0 - 37.0 * step as f32, y, Moved);
+                            app.frames();
+                        }
+                        app.touch(0, 20.0, y, Ended);
+                        app.wait(300);
+                    }
+                }
+                app.until("the tools are there", is_drawn);
+                let before = score();
+                // The caret's bar, then the bars of what is selected.
+                tap(&app, 1, 1, 1);
+                app.press("Copy as alphaTex");
+                assert_eq!(app.copied.take().unwrap(), "First: bars 1 to 1");
+                app.press("Select");
+                drag_to(&app, false, 2, 1);
+                app.press("Copy as alphaTex");
+                assert_eq!(app.copied.take().unwrap(), "First: bars 1 to 2");
+                assert!(selected_beats().is_some(), "for the next tool");
+                assert!(!app.ui.get_can_paste(), "the app's own copy is another");
+                assert_eq!(score(), before);
+                assert_eq!(app.ui.get_message(), "");
+            }
         });
     }
 

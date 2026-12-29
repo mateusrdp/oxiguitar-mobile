@@ -75,6 +75,7 @@ fn main() {
         covered: Box::new(|_| {}),
         read: Arc::new(|address| std::fs::read(address).ok()),
         forget: Box::new(|_| {}),
+        copy: Box::new(|text| println!("copied:\n{text}")),
         output: Arc::new(silence),
         sounding: Box::new(|_| true),
         awake: Box::new(|_| {}),
