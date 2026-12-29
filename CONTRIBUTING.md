@@ -16,6 +16,7 @@ is the part every pull request meets first.
 - Feature branches are squash-merged into `develop`; `develop` is merged
   into `main` with a merge commit.
 - CI must be green. The `ci-success` check sums up every other job.
+- CI doesn't test changes to documents ([what CI tests, and when](https://github.com/mateusrdp/oxiguitar-packages/blob/main/docs/manual/src/how-it-works.md#what-ci-tests-and-when)).
 
 ## Tests for every feature
 
