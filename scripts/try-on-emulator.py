@@ -342,6 +342,13 @@ def editing():
     shot("5-edit-copied")
     said = adb("logcat", "-d", "-v", "raw", "-s", "RustStdoutStderr:V")
     expect("copies the bar as text", running() and "not copied" not in said)
+    # Android shows what was copied, over the bar's buttons, for some seconds.
+    for _ in range(20):
+        gone = changed(pasted, shot("now")) < 0.001
+        if gone:
+            break
+        time.sleep(1)
+    expect("Android's note of it goes away", gone)
     push("undo")
     for _ in range(4):
         shell(f"input swipe {read.width // 10} {row:.0f} {read.width * 9 // 10} {row:.0f} 300")
