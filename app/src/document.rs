@@ -125,6 +125,9 @@ fn copies(language: Language) -> &'static str {
 /// They see the open song only while one of their tools runs on it.
 #[derive(Default)]
 struct Desk {
+    /// Held while a tool runs: there is one desk for the whole process, and
+    /// two tools at once would take each other's song and copy.
+    turn: Mutex<()>,
     open: Mutex<Option<(Selection, SentScore)>>,
     copied: Mutex<Option<String>>,
 }
@@ -203,6 +206,7 @@ impl Reader {
             (owner, t.spec.id.as_str()) == (Some(copies(language)), COPY)
         });
         let tool = tool.ok_or("This app can't copy bars as text.")?;
+        let _turn = desk.turn.lock().unwrap_or_else(PoisonError::into_inner);
         Desk::put(
             &desk.open,
             Some((selection, oxiguitar_model::wire::to_wire(score))),
