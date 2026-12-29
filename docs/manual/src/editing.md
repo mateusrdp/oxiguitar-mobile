@@ -46,7 +46,12 @@ Rhythm, effects and Delete then go for everything that is selected.
 | --- | --- |
 | ![copy-text](images/icons/copy-text.svg) | Copies the bars as text |
 
-It takes the bars of what is selected, or the caret's bar, and puts them on Android's clipboard as [alphaTex](https://alphatab.net/docs/alphatex/introduction), a way to write tablature as text. Paste it anywhere. In an `alphatex` code block in [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian) it shows as a score. What alphaTex has no place for, such as the colour of a bar, stays behind.
+It takes the bars of what is selected, or the caret's bar, and asks how to write them:
+
+- **MusicXML** is for a note in [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian). Paste it on an empty line, and with the OxiGuitar plugin there the note shows those bars. There is nothing to type around it.
+- **[alphaTex](https://alphatab.net/docs/alphatex/introduction)** is shorter, and people can read it. Paste it anywhere. In an `alphatex` code block in Obsidian it shows as a score too.
+
+The bars are then on Android's clipboard. The app says which ones, and what in them the text can't hold: MusicXML has no palm mutes, for one, and alphaTex no colours for bars.
 
 ## Saving
 

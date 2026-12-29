@@ -227,6 +227,7 @@ export component StripButton inherits IconButton {
 
 // A button with a word in it, for what no icon tells.
 export component Choice inherits Rectangle {
+    in property <string> icon: Icons.save;
     in property <string> text;
     in property <string> label;
     callback clicked <=> touch.clicked;
@@ -244,7 +245,7 @@ export component Choice inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Icon {
-                commands: Icons.save;
+                commands: root.icon;
                 stroke: Look.on;
             }
         }

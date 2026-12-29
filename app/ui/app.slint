@@ -69,7 +69,10 @@ export struct Marks {
 }
 
 // What is open over the page.
-export enum Panel { none, files, tracks, sounds, save }
+export enum Panel { none, files, tracks, sounds, save, copy }
+
+// The languages in which bars are copied as text, for another app.
+export enum Language { alphatex, musicxml }
 
 // The second bar of buttons, beside the first: one at a time, as each takes a
 // line of music from the page.
@@ -204,6 +207,7 @@ export component AppWindow inherits Window {
     callback switch-editing();
     callback write-note(int);
     callback use-tool(Tool);
+    callback copy-as(Language);
     callback undo();
     callback redo();
     // A point of the page was tapped, in the pixels of `cursor` and `live`.
@@ -564,7 +568,7 @@ export component AppWindow inherits Window {
                 x: bar.start-x + (root.pencil-at + 8) * bar.step-x;
                 y: bar.start-y + (root.pencil-at + 8) * bar.step-y;
                 icon: Icons.copy-text;
-                label: "Copy as alphaTex";
+                label: "Copy as text";
                 enabled: root.able(Tool.copy-text);
                 clicked => { root.use-tool(Tool.copy-text); }
             }
@@ -702,7 +706,7 @@ export component AppWindow inherits Window {
                     { tool: Tool.cut, icon: Icons.cut, label: "Cut" },
                     { tool: Tool.copy, icon: Icons.copy, label: "Copy" },
                     { tool: Tool.paste, icon: Icons.paste, label: "Paste" },
-                    { tool: Tool.copy-text, icon: Icons.copy-text, label: "Copy as alphaTex" },
+                    { tool: Tool.copy-text, icon: Icons.copy-text, label: "Copy as text" },
                 ]: StripButton {
                     wide: root.wide;
                     index: 14 + i;
@@ -938,6 +942,26 @@ export component AppWindow inherits Window {
                     text: format;
                     label: "Save as " + format;
                     clicked => { root.save-as(i); }
+                }
+            }
+        }
+
+        // For which app the bars are copied. Beside it nothing is.
+        if root.panel == Panel.copy: Sheet {
+            wide: root.wide;
+            room-width: view.width;
+            room-height: view.height;
+            wanted: Look.touch;
+
+            HorizontalLayout {
+                for language in [
+                    { language: Language.musicxml, name: "MusicXML" },
+                    { language: Language.alphatex, name: "alphaTex" },
+                ]: Choice {
+                    icon: Icons.copy;
+                    text: language.name;
+                    label: "Copy as " + language.name;
+                    clicked => { root.copy-as(language.language); }
                 }
             }
         }

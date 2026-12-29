@@ -16,6 +16,7 @@ button there too.
 | Opens Guitar Pro 3 to 8 files (.gp3, .gp4, .gp5, .gpx, .gp), through the desktop's own plugins | `opens_guitar_pro_3`, `opens_guitar_pro_4`, `opens_guitar_pro_5`, `opens_guitar_pro_6`, `opens_guitar_pro_7_and_8`, `every_corpus_file_opens_is_saved_and_plays` |
 | Opens MIDI files (.mid, .midi, .kar, .rmi) | `opens_midi_files` |
 | Opens alphaTex files (.atex, .alphatex) | `opens_alphatex` |
+| Opens MusicXML files, plain and compressed (.musicxml, .xml, .mxl) | `opens_musicxml`, `opens_compressed_musicxml` |
 | Opens a file whatever another app called it, and says why when it can't | `a_file_with_the_wrong_name_still_opens`, `says_why_a_file_does_not_open` |
 | Opens a file from the file picker or another app, also before the app has started | `a_file_given_before_the_window_waits_for_it` |
 | The page as wide as the screen, drawn in tiles around what is in sight | `a_page_is_engraved_and_its_tiles_drawn`, `only_the_newest_request_counts`, `visible_tiles_centre_first_and_skip_gaps` |
@@ -60,7 +61,7 @@ button there too.
 | What is being edited stays in sight, however the page changes | `what_is_edited_stays_in_sight` |
 | Selecting beats: the caret's bar, or the bars of the loop, with two ends to drag to any beat, also over many bars. Rhythm, a rest and Delete then go for all of them | `beats_are_selected_with_two_ends_to_drag`, `a_tool_goes_for_all_that_is_selected` |
 | Cut, copy and paste, of what is selected or of the caret's beat, also into another song | `cut_copy_and_paste_beats`, `what_was_copied_can_be_pasted_into_another_song` |
-| The bars of what is selected, or the caret's, go to the system's clipboard as alphaTex, by the desktop's own plugin, for a note or a message | `bars_are_copied_as_text_for_another_app`, `copies_bars_as_alphatex` |
+| The bars of what is selected, or the caret's, go to the system's clipboard as MusicXML or alphaTex, by the desktop's own plugins, for a note or a message; the app says what was copied | `bars_are_copied_as_text_for_another_app`, `copies_bars_as_alphatex`, `copies_bars_as_musicxml` |
 | Effects: hammer-on or pull-off, a slide, a bend by a tone or a semitone, and palm mute, on the caret's note or on all that is selected. A bend and a palm mute are heard at once | `effects_go_on_the_note_and_off_again` |
 | Work is kept in the app's own folder after every change, and is there again after Android ended the app, after another song and after an update of the app. A pencil in the list marks the songs with changes that are in no file; they stay in the list however many are opened later | `changes_are_kept_as_they_are_made_and_are_there_at_the_next_start`, `a_song_as_its_file_again_is_not_kept`, `a_song_with_changes_stays_whatever_becomes_of_its_file`, `a_kept_song_is_whole_and_the_newest`, `a_song_kept_before_an_update_still_opens` |
 | Says so when work can't be kept, as on a full disk | `a_change_that_cannot_be_kept_is_said` |

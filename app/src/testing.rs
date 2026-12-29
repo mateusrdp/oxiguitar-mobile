@@ -21,12 +21,12 @@ use oxiguitar_play::realtime::{PitchPoint, RtEvent, RtEventKind};
 use oxiguitar_play::{Route, Schedule, Slot, Source, Sources, Timeline};
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
-use crate::document::{Document, Offer};
+use crate::document::{CopiedText, Document, Offer};
 use crate::kept;
 use crate::recent::File;
 use crate::sound::{CAPACITY, Fill, Lost, Output, Prepare, Prepared, RATE};
 use crate::touch::Touches;
-use crate::ui::AppWindow;
+use crate::ui::{AppWindow, Language};
 use crate::viewer::{System, opened, window};
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -282,7 +282,7 @@ fn offers(song: &Document) -> Vec<Offer> {
 }
 
 /// Which bars were asked for as text, without the plugin that writes them.
-fn as_text(score: &Score, selection: Selection) -> Result<String, String> {
+fn as_text(score: &Score, selection: Selection, language: Language) -> Result<CopiedText, String> {
     let (track, first, last) = match selection {
         Selection::Caret { track, bar, .. } => (track, bar, bar),
         Selection::Beats {
@@ -291,7 +291,10 @@ fn as_text(score: &Score, selection: Selection) -> Result<String, String> {
         Selection::Bars { .. } => return Err("the app selects no whole bars".into()),
     };
     let name = &score.tracks[track as usize].name;
-    Ok(format!("{name}: bars {first} to {last}"))
+    Ok(CopiedText {
+        text: format!("{name}: bars {first} to {last} as {language:?}"),
+        said: format!("Copied bars {first} to {last}."),
+    })
 }
 
 /// A file whose contents are its own name.

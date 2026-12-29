@@ -14,7 +14,7 @@ use super::{AppWindow, Shared, State, lay_out, playing, saving, still};
 use crate::cursor::MARGIN;
 use crate::editor::{self, Editor};
 use crate::player::At;
-use crate::ui::{Caret, Marks, Stretch, Tool};
+use crate::ui::{Caret, Language, Marks, Panel, Stretch, Tool};
 
 /// Takes the pencil up, where the player is if that is in sight, else at the
 /// top of the view; or puts it down.
@@ -174,7 +174,7 @@ pub(super) fn use_tool(state: &Shared, ui: &AppWindow, tool: Tool) {
         Tool::Cut => change(state, ui, Editor::cut),
         Tool::Copy => copy(state, ui),
         Tool::Paste => change(state, ui, Editor::paste),
-        Tool::CopyText => copy_as_text(state, ui),
+        Tool::CopyText => ui.set_panel(Panel::Copy),
     }
 }
 
@@ -223,14 +223,18 @@ fn copy(state: &Shared, ui: &AppWindow) {
 }
 
 /// Puts the bars of what is selected, or the caret's, on the system's
-/// clipboard as alphaTex, for another app.
-fn copy_as_text(state: &Shared, ui: &AppWindow) {
+/// clipboard as text, for another app.
+pub(super) fn copy_as_text(state: &Shared, ui: &AppWindow, language: Language) {
+    ui.set_panel(Panel::None);
     let s = state.borrow();
     let (Some(d), Some(selection)) = (&s.document, s.editor.told()) else {
         return;
     };
-    match (s.copy_as_text)(&d.score, selection) {
-        Ok(text) => (s.copy)(&text),
+    match (s.copy_as_text)(&d.score, selection, language) {
+        Ok(copied) => {
+            (s.copy)(&copied.text);
+            ui.set_message(copied.said.into());
+        }
         Err(why) => ui.set_message(why.into()),
     }
 }
@@ -1028,7 +1032,7 @@ mod tests {
         "Cut",
         "Copy",
         "Paste",
-        "Copy as alphaTex",
+        "Copy as text",
     ];
 
     /// Which beats are selected.
@@ -1285,16 +1289,22 @@ mod tests {
                 let before = score();
                 // The caret's bar, then the bars of what is selected.
                 tap(&app, 1, 1, 1);
+                app.press("Copy as text");
+                assert_eq!(app.copied.take(), None, "it asks in which language");
                 app.press("Copy as alphaTex");
-                assert_eq!(app.copied.take().unwrap(), "First: bars 1 to 1");
+                let copied = app.copied.take().unwrap();
+                assert_eq!(copied, "First: bars 1 to 1 as Alphatex");
+                assert_eq!(app.ui.get_panel(), Panel::None);
+                assert_eq!(app.ui.get_message(), "Copied bars 1 to 1.");
                 app.press("Select");
                 drag_to(&app, false, 2, 1);
-                app.press("Copy as alphaTex");
-                assert_eq!(app.copied.take().unwrap(), "First: bars 1 to 2");
+                app.press("Copy as text");
+                app.press("Copy as MusicXML");
+                let copied = app.copied.take().unwrap();
+                assert_eq!(copied, "First: bars 1 to 2 as Musicxml");
                 assert!(selected_beats().is_some(), "for the next tool");
                 assert!(!app.ui.get_can_paste(), "the app's own copy is another");
                 assert_eq!(score(), before);
-                assert_eq!(app.ui.get_message(), "");
             }
         });
     }
