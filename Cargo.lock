@@ -2597,6 +2597,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "mobile-plugin-musicxml"
+version = "1.0.0"
+dependencies = [
+ "oxiguitar-musicxml-plugin",
+]
+
+[[package]]
 name = "moxcms"
 version = "0.8.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2622,6 +2629,36 @@ dependencies = [
  "png",
  "thiserror 2.0.24",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "musicxml"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "335bf6a8b110bc88d0bf2ba66d31e2d508816430c5cdd566b70505735965b866"
+dependencies = [
+ "crc32fast",
+ "miniz_oxide 0.8.9",
+ "musicxml_internal",
+ "musicxml_macros",
+ "regex",
+]
+
+[[package]]
+name = "musicxml_internal"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e4097e51ea86c37057b75bbe8ba98080ea6474387f7bafcd6a0d2fe464b1252"
+
+[[package]]
+name = "musicxml_macros"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b191126817b79753855d079efa1edde8df37223073e7119de466e33eea83005"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3375,6 +3412,18 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "oxiguitar-plugin-api",
+]
+
+[[package]]
+name = "oxiguitar-musicxml-plugin"
+version = "1.1.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-musicxml?tag=v1.1.0#d26f111fdd64b245f66c7aae3fcf73165e50f938"
+dependencies = [
+ "musicxml",
+ "oxiguitar-model",
+ "oxiguitar-plugin",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]
