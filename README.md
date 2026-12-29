@@ -1,11 +1,11 @@
 # oxiguitar-mobile
 
 OxiGuitar for Android, and later for iOS: a viewer and a player for
-Guitar Pro, MIDI and alphaTex files, made for reading on stage, above all on a
-tablet: the page scrolls by itself, the screen stays on, several tracks can be
+Guitar Pro, MusicXML, MIDI and alphaTex files, made for reading on stage, above
+all on a tablet: the page scrolls by itself, the screen stays on, several tracks can be
 seen at once, and there is a mode for eInk tablets. A pencil opens an editor for
-small changes before a show, made for a thumb, which also copies bars as alphaTex
-for a note or a message.
+small changes before a show, made for a thumb, which also copies bars as
+MusicXML or alphaTex for a note or a message.
 
 ![A turned 10.1 inch tablet that scrolls by itself, with every button in one bar](docs/images/tablet.png)
 

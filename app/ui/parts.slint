@@ -53,10 +53,16 @@ export component IconButton inherits Rectangle {
     in property <bool> filled;
     in property <length> size: Look.icon;
     in property <bool> enabled: true;
+    // For a combobox: what is picked in the list that a press opens. The icon
+    // is this value's, and an arrow beside it tells that there are others.
+    in property <string> value;
     callback clicked <=> touch.clicked;
 
     accessible-role: button;
     accessible-label: root.label;
+    accessible-value: root.value;
+    accessible-expandable: root.value != "";
+    accessible-expanded: root.value != "" && root.on;
     accessible-checked: root.on;
     accessible-action-default => { touch.clicked(); }
 
@@ -71,7 +77,8 @@ export component IconButton inherits Rectangle {
     if Look.still && root.on: Rectangle {
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
-        width: 40px;
+        // Around a combobox's arrow too.
+        width: root.value != "" ? Look.touch - 4px : 40px;
         height: 40px;
         border-radius: 8px;
         background: Look.on;
@@ -86,6 +93,16 @@ export component IconButton inherits Rectangle {
         stroke: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
         fill: root.filled ? self.stroke : transparent;
         stroke-width: root.enabled || !Look.still ? 2px : 0.8px;
+    }
+
+    if root.value != "": Icon {
+        x: (parent.width + root.size) / 2;
+        y: (parent.height - self.height) / 2;
+        width: root.size / 2.5;
+        height: self.width;
+        commands: Icons.down;
+        stroke: !root.on ? Look.text : Look.still ? Look.bar : Look.on;
+        stroke-width: root.enabled || !Look.still ? 1.5px : 0.8px;
     }
 
     touch := TouchArea { enabled: root.enabled; }
@@ -400,6 +417,38 @@ export component Sheet inherits Rectangle {
         y: 8px;
         height: parent.height - 16px;
         @children
+    }
+}
+
+// The list of a combobox, from its button: above it or, where the bar is at the
+// right, beside it.
+export component DropList inherits Rectangle {
+    in property <bool> wide;
+    // The button's corner, and the room there is.
+    in property <length> at-x;
+    in property <length> at-y;
+    in property <length> room-width;
+    in property <length> room-height;
+    in property <[string]> names;
+    in property <int> chosen;
+    callback picked(int);
+
+    width: 3.5 * Look.touch;
+    height: root.names.length * Look.touch + 16px;
+    x: root.wide ? root.at-x - self.width : clamp(root.at-x + (Look.touch - self.width) / 2, 0px, root.room-width - self.width);
+    y: root.wide ? clamp(root.at-y + (Look.touch - self.height) / 2, 0px, root.room-height - self.height) : root.at-y - self.height;
+    // It lies on bars of buttons too, so it isn't of their colour.
+    background: Look.note;
+    border-radius: 8px;
+    border-width: Look.edge;
+    border-color: Look.text;
+
+    Lines {
+        y: 8px;
+        height: parent.height - 16px;
+        names: root.names;
+        chosen: root.chosen;
+        picked(i) => { root.picked(i); }
     }
 }
 

@@ -17,6 +17,7 @@ use oxiguitar_play::{Route, Schedule, Timeline};
 use crate::kept;
 use crate::player::Times;
 use crate::sound::{CAPACITY, Prepared, RATE};
+use crate::ui::Language;
 
 /// An open file.
 #[derive(Clone, Debug)]
@@ -109,13 +110,24 @@ fn losses(log: &[LogEntry]) -> Vec<String> {
         .collect()
 }
 
-/// The plugin that copies bars as text, and its tool.
-const COPIES: (&str, &str) = ("oxiguitar.alphatex", "copy");
+/// The tool that copies bars as text, in each plugin that can.
+const COPY: &str = "copy";
+
+/// The plugin that copies bars in a language.
+fn copies(language: Language) -> &'static str {
+    match language {
+        Language::Alphatex => "oxiguitar.alphatex",
+        Language::Musicxml => "oxiguitar.musicxml",
+    }
+}
 
 /// What the app is to its plugins. Their messages go to the system's log.
 /// They see the open song only while one of their tools runs on it.
 #[derive(Default)]
 struct Desk {
+    /// Held while a tool runs: there is one desk for the whole process, and
+    /// two tools at once would take each other's song and copy.
+    turn: Mutex<()>,
     open: Mutex<Option<(Selection, SentScore)>>,
     copied: Mutex<Option<String>>,
 }
@@ -151,6 +163,15 @@ impl Core for Desk {
     }
 }
 
+/// Bars of a song as text, for the system's clipboard.
+#[derive(Clone, Debug)]
+pub struct CopiedText {
+    /// The text.
+    pub text: String,
+    /// What the user is told.
+    pub said: String,
+}
+
 /// Reads files with the plugins in the app's folder.
 #[derive(Clone)]
 pub struct Reader(Plugins, Arc<Desk>);
@@ -169,16 +190,23 @@ impl Reader {
         READER.get_or_init(|| find(data, cache)).clone()
     }
 
-    /// The bars of a selection as alphaTex, for the clipboard: what the
-    /// desktop's "Copy as alphaTex" puts there, by the same plugin. The error
-    /// is a sentence for the user.
-    pub fn copy_as_text(&self, score: &Score, selection: Selection) -> Result<String, String> {
+    /// The bars of a selection as text, for the clipboard: what the desktop's
+    /// "Copy as alphaTex" and "Copy as MusicXML" put there, by the same plugins,
+    /// and the plugin's sentence saying what was copied and what doesn't fit.
+    /// The error is a sentence for the user.
+    pub fn copy_as_text(
+        &self,
+        score: &Score,
+        selection: Selection,
+        language: Language,
+    ) -> Result<CopiedText, String> {
         let Reader(plugins, desk) = self;
         let tool = plugins.tools().into_iter().find(|t| {
             let owner = t.plugin.manifest.as_ref().map(|m| m.id.as_str());
-            (owner, t.spec.id.as_str()) == (Some(COPIES.0), COPIES.1)
+            (owner, t.spec.id.as_str()) == (Some(copies(language)), COPY)
         });
         let tool = tool.ok_or("This app can't copy bars as text.")?;
+        let _turn = desk.turn.lock().unwrap_or_else(PoisonError::into_inner);
         Desk::put(
             &desk.open,
             Some((selection, oxiguitar_model::wire::to_wire(score))),
@@ -186,8 +214,9 @@ impl Reader {
         let ran = plugins.run_tool(tool, None);
         Desk::put(&desk.open, None);
         let copied = Desk::put(&desk.copied, None);
-        ran.map_err(|e| format!("The bars can't be copied: {e}"))?;
-        copied.ok_or_else(|| "Nothing was copied.".into())
+        let said = ran.map_err(|e| format!("The bars can't be copied: {e}"))?;
+        let text = copied.ok_or("Nothing was copied.")?;
+        Ok(CopiedText { text, said })
     }
 
     /// Reads a file's contents. The error is a sentence for the user.
@@ -197,7 +226,7 @@ impl Reader {
             // The host's own words are about installing plugins, which
             // the app has no way to do.
             OpenError::Unrecognised(_) => {
-                format!("{name} isn't a Guitar Pro, MIDI or alphaTex file.")
+                format!("{name} isn't a Guitar Pro, MIDI, MusicXML or alphaTex file.")
             }
             OpenError::Read(e) => format!("{name} can't be opened: {e}"),
         })?;

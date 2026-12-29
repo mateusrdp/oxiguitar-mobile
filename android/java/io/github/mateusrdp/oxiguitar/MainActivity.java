@@ -27,7 +27,6 @@ import android.view.WindowInsets;
 import android.view.WindowInsetsController;
 import android.view.WindowManager;
 import android.webkit.MimeTypeMap;
-import android.widget.Toast;
 import android.window.OnBackInvokedCallback;
 import android.window.OnBackInvokedDispatcher;
 import java.io.ByteArrayOutputStream;
@@ -491,14 +490,8 @@ public class MainActivity extends NativeActivity {
 
     /** Puts a text on the clipboard. Called from the native thread. */
     public void copy(String text) {
-        runOnUiThread(() -> {
-            ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
-                    .setPrimaryClip(ClipData.newPlainText("alphaTex", text));
-            // Android shows what was copied by itself since 13.
-            if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-                Toast.makeText(this, "Copied", Toast.LENGTH_SHORT).show();
-            }
-        });
+        runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("OxiGuitar", text)));
     }
 
     /** Reads a kept file again, or null when it can't. Called from a native thread. */
