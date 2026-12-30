@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
 ### Added
 
 - alphaTex files (`.atex`, `.alphatex`) open and are saved, through the desktop's own plugin. alphaTex is the text format of [alphaTab](https://alphatab.net), by Daniel Kuschny and contributors.
