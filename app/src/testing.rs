@@ -3,7 +3,7 @@
 
 //! The window in tests: without a screen, on Slint's testing backend.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 
 use i_slint_backend_testing::{ElementHandle, init_integration_test_with_system_time};
 use i_slint_core::input::TouchPhase;
+use oxiguitar_host::api::event::Selection;
 use oxiguitar_model::{Bar, Beat, Duration as Length, MasterBar, Note, NoteValue};
 use oxiguitar_model::{Score, Staff, Track, Voice};
 use oxiguitar_play::engine::Buffers;
@@ -20,12 +21,12 @@ use oxiguitar_play::realtime::{PitchPoint, RtEvent, RtEventKind};
 use oxiguitar_play::{Route, Schedule, Slot, Source, Sources, Timeline};
 use slint::{ComponentHandle, Model, PhysicalSize, Timer, TimerMode};
 
-use crate::document::{Document, Offer};
+use crate::document::{CopiedText, Document, Offer};
 use crate::kept;
 use crate::recent::File;
 use crate::sound::{CAPACITY, Fill, Lost, Output, Prepare, Prepared, RATE};
 use crate::touch::Touches;
-use crate::ui::AppWindow;
+use crate::ui::{AppWindow, Language};
 use crate::viewer::{System, opened, window};
 
 type Job = Box<dyn FnOnce() + Send>;
@@ -80,6 +81,8 @@ pub(crate) struct App {
     ahead: Rc<Cell<Duration>>,
     /// What the song was last asked to be saved as, and near which file.
     pub(crate) asked_save: Rc<Cell<Option<Asked>>>,
+    /// What was last put on the system's clipboard.
+    pub(crate) copied: Rc<RefCell<Option<String>>>,
     /// The folder a sound set was last asked for.
     pub(crate) asked_sounds: Rc<Cell<Option<PathBuf>>>,
     touches: Touches,
@@ -100,6 +103,7 @@ impl App {
         let light = Rc::new(Cell::new(false));
         let asked_sounds = Rc::new(Cell::new(None));
         let asked_save = Rc::new(Cell::new(None));
+        let copied = Rc::new(RefCell::new(None));
         let system = System {
             data: data.to_owned(),
             cache: data.join("cache"),
@@ -113,6 +117,12 @@ impl App {
             save: Box::new({
                 let asked = asked_save.clone();
                 move |name, near| asked.set(Some((name.to_owned(), near.map(str::to_owned))))
+            }),
+            copy: Box::new({
+                let copied = copied.clone();
+                move |text| {
+                    copied.replace(Some(text.to_owned()));
+                }
             }),
             output: speaker.output(),
             awake: Box::new({
@@ -150,6 +160,7 @@ impl App {
             kept::load(data),
             parse,
             write,
+            Box::new(as_text),
             Box::new(prepare),
             now,
         )
@@ -166,6 +177,7 @@ impl App {
             light,
             ahead,
             asked_save,
+            copied,
             asked_sounds,
             touches: Touches::default(),
         }
@@ -267,6 +279,22 @@ fn offers(song: &Document) -> Vec<Offer> {
         "gp" | "gp3" => vec![offer("gp", &[])],
         other => vec![offer(other, &["colours (bar 1)"]), offer("gp", &[])],
     }
+}
+
+/// Which bars were asked for as text, without the plugin that writes them.
+fn as_text(score: &Score, selection: Selection, language: Language) -> Result<CopiedText, String> {
+    let (track, first, last) = match selection {
+        Selection::Caret { track, bar, .. } => (track, bar, bar),
+        Selection::Beats {
+            track, from, to, ..
+        } => (track, from.bar, to.bar),
+        Selection::Bars { .. } => return Err("the app selects no whole bars".into()),
+    };
+    let name = &score.tracks[track as usize].name;
+    Ok(CopiedText {
+        text: format!("{name}: bars {first} to {last} as {language:?}"),
+        said: format!("Copied bars {first} to {last}."),
+    })
 }
 
 /// A file whose contents are its own name.

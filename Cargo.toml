@@ -7,7 +7,7 @@ resolver = "3"
 members = ["app", "android", "plugins/*"]
 
 [workspace.package]
-version = "1.0.0"
+version = "1.1.0"
 edition = "2024"
 rust-version = "1.99"
 license = "GPL-3.0-or-later"
@@ -33,6 +33,8 @@ oxiguitar-gp5-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro
 oxiguitar-gpx-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
 oxiguitar-gp-plugin = { git = "https://github.com/mateusrdp/oxiguitar-guitarpro", tag = "v1.0.0" }
 oxiguitar-midi-plugin = { git = "https://github.com/mateusrdp/oxiguitar-midi", tag = "v1.0.0" }
+oxiguitar-alphatex-plugin = { git = "https://github.com/mateusrdp/oxiguitar-alphatex", tag = "v1.0.0" }
+oxiguitar-musicxml-plugin = { git = "https://github.com/mateusrdp/oxiguitar-musicxml", tag = "v1.1.0" }
 oxiguitar-midi-file-plugin = { git = "https://github.com/mateusrdp/oxiguitar-midi-file", tag = "v1.0.0" }
 # An exact version: `android` draws through crates internal to Slint, which
 # have to be the same release. The core uses the same one.

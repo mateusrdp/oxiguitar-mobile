@@ -1,0 +1,26 @@
+\title "OxiGuitar Test Song"
+\artist "The OxiGuitar contributors"
+\album "Fixtures"
+\words "OxiGuitar"
+\music "OxiGuitar"
+\copyright "Public domain"
+\tab "OxiGuitar tests"
+\notices "Made for OxiGuitar's tests"
+\tempo (96 "Moderato")
+
+\track ("Guitar" "gtr.") { color "#FF0000" instrument electricguitarclean }
+\chord ("E5" x x x 2 2 0)
+\lyrics "la la la"
+\voice
+\section ("A" "Intro")
+\ro
+:4 0.1{h}.4{dy mf} :8 { tu 3 } 1.2 3.2 5.2{be (0 0 30 4 60 0)} :4 2.3.4{txt "let it ring"} 2.3{t} |
+\rc 2
+:2 x.6 r |
+\ts (3 4)
+\tempo (80 "" 0.5)
+(2.4{pm} 2.5{pm} 0.6{pm}){d bd 120 ch "E5"} |
+\voice
+|
+|
+:4 0.1.4{dy mf} 1.1 3.1 |

@@ -323,20 +323,43 @@ def editing():
     opened = shot("5-edit-tools")
     expect("a phone opens the other tools", bar(opened)[0] < bar(undone)[0] - LINE)
     # Those that are beyond the edge come with a finger along the row. There
-    # Select and its companions are the last four.
+    # Select and its companions are the last five.
     row = bottom - 2.5 * LINE * density()
     # More than it takes: a slow emulator doesn't follow a quick finger whole.
     for _ in range(4):
         shell(f"input swipe {read.width * 9 // 10} {row:.0f} {read.width // 10} {row:.0f} 300")
         time.sleep(1)
-    last = [read.width - (n + 0.5) * (LINE - 4) * density() for n in (3, 2, 1, 0)]
+    last = [read.width - (n + 0.5) * (LINE - 4) * density() for n in (4, 3, 2, 1, 0)]
     tap(last[0], row)
     selected = shot("5-edit-selected")
     expect("selects a bar, with two ends", middle_of(selected, LOOP))
     tap(last[2], row)
     tap(moved[0], moved[1] - 80 * density())
     tap(last[3], row)
-    expect("pastes what was copied", page_differs(selected, shot("5-edit-pasted")))
+    pasted = shot("5-edit-pasted")
+    expect("pastes what was copied", page_differs(selected, pasted))
+    # The bar and the strip, without the row of the combobox, whose icon changes,
+    # and what is over it, where its list opens.
+    buttons = (0, int(bottom - 2 * LINE * density()), read.width, int(bottom))
+    # The list's lines from the lowest: alphaTex is the last of the two.
+    for language, line in (("alphatex", 0), ("musicxml", 1)):
+        closed = shot("now")
+        tap(last[4], row)
+        opened = shot(f"5-edit-copy-{language}")
+        picked = (last[4], row - (LINE / 2 + 8 + (line + 0.5) * LINE) * density())
+        above = (int(last[3]), int(row - (2.5 * LINE + 8) * density()), read.width, int(row - LINE * density()))
+        expect("the list opens over its button", ImageChops.difference(closed.crop(above), opened.crop(above)).getbbox())
+        tap(*picked)
+        shot(f"5-edit-copied-{language}")
+        said = adb("logcat", "-d", "-v", "raw", "-s", "RustStdoutStderr:V")
+        expect(f"copies the bar as {language}", running() and "not copied" not in said)
+        # Android shows what was copied, over the bar's buttons, for some seconds.
+        for _ in range(20):
+            gone = not ImageChops.difference(pasted.crop(buttons), shot("now").crop(buttons)).getbbox()
+            if gone:
+                break
+            time.sleep(1)
+        expect("Android's note of it goes away", gone)
     push("undo")
     for _ in range(4):
         shell(f"input swipe {read.width // 10} {row:.0f} {read.width * 9 // 10} {row:.0f} 300")
@@ -768,12 +791,16 @@ def pick(name):
     press('text="Downloads"')
     # In the picker for folders it is a folder of the phone's storage.
     press('text="Download"')
-    for _ in range(3):
-        if press(wanted):
-            return True
+    seen = None
+    while not press(wanted):
+        # What `press` has just looked at. It stays the same at the list's end.
+        listed = shell("cat /sdcard/ui.xml")
+        if listed == seen:
+            return False
+        seen = listed
         shell("input swipe 500 1600 500 600 300")
         time.sleep(2)
-    return False
+    return True
 
 
 def write_a_note(fret):

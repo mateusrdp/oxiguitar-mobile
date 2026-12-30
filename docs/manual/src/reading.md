@@ -14,7 +14,7 @@ No button has a word on it, so this page names them by their icons. They are in 
 | ![folder](images/icons/folder.svg) | The last eight songs, and a button to open a file |
 | ![tracks](images/icons/tracks.svg) | The tracks of the song |
 
-It opens Guitar Pro 3 to 8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`) and MIDI files. You can also open a file with OxiGuitar from another app, such as a file manager.
+It opens Guitar Pro 3 to 8 (`.gp3`, `.gp4`, `.gp5`, `.gpx`, `.gp`), MusicXML (`.musicxml`, `.xml`, `.mxl`), MIDI and alphaTex (`.atex`) files. You can also open a file with OxiGuitar from another app, such as a file manager.
 
 A song in the list opens where you left it, even when its file is gone: the app keeps a copy.
 

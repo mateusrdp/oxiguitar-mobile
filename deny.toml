@@ -65,6 +65,8 @@ allow-registry = ["https://github.com/rust-lang/crates.io-index"]
 allow-git = [
     "https://github.com/mateusrdp/oxiguitar",
     "https://github.com/mateusrdp/oxiguitar-guitarpro",
+    "https://github.com/mateusrdp/oxiguitar-alphatex",
+    "https://github.com/mateusrdp/oxiguitar-musicxml",
     "https://github.com/mateusrdp/oxiguitar-midi",
     "https://github.com/mateusrdp/oxiguitar-midi-file",
 ]

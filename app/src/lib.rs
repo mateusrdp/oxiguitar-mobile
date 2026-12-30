@@ -26,10 +26,11 @@ mod touch;
 mod viewer;
 mod work;
 
-pub use document::{Document, Instruments, Offer, Reader};
+pub use document::{CopiedText, Document, Instruments, Offer, Reader};
 pub use recent::File;
 pub use sound::{Fill, Lost, Output, Prepared, RATE};
 pub use touch::Touches;
+pub use ui::Language;
 pub use viewer::{
     ReadAgain, SAVING, SaveAs, System, adding, back, leaving, opened, run, saved, silence,
     sounds_added,

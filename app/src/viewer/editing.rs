@@ -13,8 +13,9 @@ use slint::{Model, ModelRc, VecModel};
 use super::{AppWindow, Shared, State, lay_out, playing, saving, still};
 use crate::cursor::MARGIN;
 use crate::editor::{self, Editor};
+use crate::kept;
 use crate::player::At;
-use crate::ui::{Caret, Marks, Stretch, Tool};
+use crate::ui::{Caret, Language, Marks, Panel, Stretch, Tool};
 
 /// Takes the pencil up, where the player is if that is in sight, else at the
 /// top of the view; or puts it down.
@@ -219,6 +220,30 @@ fn copy(state: &Shared, ui: &AppWindow) {
         editor.copy(&d.score);
     }
     show(&s, ui);
+}
+
+/// The key of the language that bars were last copied in.
+pub(super) const LANGUAGE: &str = "copies";
+
+/// A language was picked, which stays so: puts the bars of what is selected, or
+/// the caret's, on the system's clipboard in it, for another app.
+pub(super) fn copy_as_text(state: &Shared, ui: &AppWindow, language: Language) {
+    ui.set_panel(Panel::None);
+    let s = state.borrow();
+    if ui.get_language() != language {
+        ui.set_language(language);
+        kept::set(&s.settings, LANGUAGE, &language);
+    }
+    let (Some(d), Some(selection)) = (&s.document, s.editor.told()) else {
+        return;
+    };
+    match (s.copy_as_text)(&d.score, selection, language) {
+        Ok(copied) => {
+            (s.copy)(&copied.text);
+            ui.set_message(copied.said.into());
+        }
+        Err(why) => ui.set_message(why.into()),
+    }
 }
 
 /// Where the selected beats are, a stretch for each line of music.
@@ -1014,6 +1039,7 @@ mod tests {
         "Cut",
         "Copy",
         "Paste",
+        "Copy as text",
     ];
 
     /// Which beats are selected.
@@ -1239,6 +1265,106 @@ mod tests {
                 (vec![(1, 5)], vec![(1, 7)], vec![(1, 3)])
             );
             score().check_structure().unwrap();
+        });
+    }
+
+    #[test]
+    fn bars_are_copied_as_text_for_another_app() {
+        use i_slint_core::input::TouchPhase::{Ended, Moved, Started};
+        on_window_thread(|| {
+            for (width, height) in [(800, 1280), (411, 860)] {
+                let app = App::sized(&folder("as-text"), width, height);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                app.press("Edit");
+                if width < 600 {
+                    app.press("More tools");
+                    app.frames();
+                    // The last of a row that scrolls, over the strip's.
+                    let y = height as f32 - 2.5 * 52.0;
+                    for _ in 0..3 {
+                        app.touch(0, 390.0, y, Started);
+                        for step in 1..=10 {
+                            app.touch(0, 390.0 - 37.0 * step as f32, y, Moved);
+                            app.frames();
+                        }
+                        app.touch(0, 20.0, y, Ended);
+                        app.wait(300);
+                    }
+                }
+                app.until("the tools are there", is_drawn);
+                let before = score();
+                // The caret's bar, then the bars of what is selected.
+                tap(&app, 1, 1, 1);
+                assert_eq!(app.ui.get_language(), Language::Musicxml);
+                app.press("Copy as text");
+                assert_eq!(app.copied.take(), None, "it opens the list");
+                assert_eq!(app.ui.get_panel(), Panel::Copy);
+                app.press("alphaTex");
+                let copied = app.copied.take().unwrap();
+                assert_eq!(copied, "First: bars 1 to 1 as Alphatex");
+                assert_eq!(app.ui.get_panel(), Panel::None);
+                assert_eq!(app.ui.get_message(), "Copied bars 1 to 1.");
+                app.press("Select");
+                drag_to(&app, false, 2, 1);
+                // The one that is picked already copies too.
+                assert_eq!(app.ui.get_language(), Language::Alphatex);
+                app.press("Copy as text");
+                app.press("alphaTex");
+                let copied = app.copied.take().unwrap();
+                assert_eq!(copied, "First: bars 1 to 2 as Alphatex");
+                assert!(selected_beats().is_some(), "for the next tool");
+                assert!(!app.ui.get_can_paste(), "the app's own copy is another");
+                assert_eq!(score(), before);
+            }
+        });
+    }
+
+    /// The list of the combobox opens at its button, whole and in the window,
+    /// on every screen. A tap beside it closes it and does nothing else.
+    #[test]
+    fn the_languages_drop_from_their_button() {
+        use i_slint_backend_testing::ElementHandle;
+        use i_slint_core::input::TouchPhase::{Ended, Started};
+        on_window_thread(|| {
+            for (width, height) in [(800, 1280), (1024, 1366), (1280, 800), (1366, 1024)] {
+                let data = folder("languages");
+                let app = App::sized(&data, width, height);
+                app.open("song.gp");
+                app.until("the song is drawn", is_drawn);
+                app.press("Edit");
+                app.until("the tools are there", is_drawn);
+                let place = |name: &str| {
+                    let found = ElementHandle::find_by_accessible_label(&app.ui, name).next();
+                    let found = found.unwrap_or_else(|| panic!("{name} is there"));
+                    (found.absolute_position(), found.size())
+                };
+                app.press("Copy as text");
+                let (button, _) = place("Copy as text");
+                let (first, size) = place("MusicXML");
+                let (last, _) = place("alphaTex");
+                assert!(first.y > 0.0 && first.y < last.y);
+                let gap = button.y - (last.y + size.height);
+                assert!((0.0..=8.0).contains(&gap), "{gap} at {width} x {height}");
+                assert!(first.x >= 0.0 && first.x + size.width <= width as f32);
+                assert!((first.x..first.x + size.width).contains(&button.x));
+
+                // On a button of the bar: that isn't pressed.
+                let before = score();
+                let (cut, _) = place("Cut");
+                for phase in [Started, Ended] {
+                    app.touch(0, cut.x + 30.0, cut.y + 30.0, phase);
+                }
+                app.until("it is closed", |ui| ui.get_panel() == Panel::None);
+                assert_eq!(app.copied.take(), None);
+                assert_eq!(score(), before);
+
+                // What is picked is so the next time too.
+                app.press("Copy as text");
+                app.press("alphaTex");
+                let kept: Language = kept::get(&kept::load(&data), LANGUAGE);
+                assert_eq!(kept, Language::Alphatex);
+            }
         });
     }
 

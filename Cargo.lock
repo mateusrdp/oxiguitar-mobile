@@ -103,7 +103,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
  "x11rb",
 ]
 
@@ -1006,7 +1006,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -1082,9 +1082,9 @@ dependencies = [
 
 [[package]]
 name = "field-offset"
-version = "0.3.7"
+version = "0.3.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3b0a5cff589680ff103df1735af675a35ebc6c8cf4e380414febcd1d08c7e26a"
+checksum = "ad8997c5852f91b33ca373ba3682ce7bb3f17e42f92b801a138cd9ecec0b596c"
 dependencies = [
  "memoffset",
 ]
@@ -2541,52 +2541,66 @@ dependencies = [
 ]
 
 [[package]]
+name = "mobile-plugin-alphatex"
+version = "1.1.0"
+dependencies = [
+ "oxiguitar-alphatex-plugin",
+]
+
+[[package]]
 name = "mobile-plugin-gp"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-gp-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gp3"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-gp3-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gp4"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-gp4-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gp5"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-gp5-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-gpx"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-gpx-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-midi"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-midi-plugin",
 ]
 
 [[package]]
 name = "mobile-plugin-midi-file"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "oxiguitar-midi-file-plugin",
+]
+
+[[package]]
+name = "mobile-plugin-musicxml"
+version = "1.1.0"
+dependencies = [
+ "oxiguitar-musicxml-plugin",
 ]
 
 [[package]]
@@ -2615,6 +2629,36 @@ dependencies = [
  "png",
  "thiserror 2.0.24",
  "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "musicxml"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "335bf6a8b110bc88d0bf2ba66d31e2d508816430c5cdd566b70505735965b866"
+dependencies = [
+ "crc32fast",
+ "miniz_oxide 0.8.9",
+ "musicxml_internal",
+ "musicxml_macros",
+ "regex",
+]
+
+[[package]]
+name = "musicxml_internal"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e4097e51ea86c37057b75bbe8ba98080ea6474387f7bafcd6a0d2fe464b1252"
+
+[[package]]
+name = "musicxml_macros"
+version = "1.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6b191126817b79753855d079efa1edde8df37223073e7119de466e33eea83005"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -3189,8 +3233,27 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiguitar-android"
+name = "oxiguitar-alphatex"
 version = "1.0.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-alphatex?tag=v1.0.0#ef8d7ae2840a5c33a2e48b0c3785959e368f4b33"
+dependencies = [
+ "oxiguitar-model",
+]
+
+[[package]]
+name = "oxiguitar-alphatex-plugin"
+version = "1.0.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-alphatex?tag=v1.0.0#ef8d7ae2840a5c33a2e48b0c3785959e368f4b33"
+dependencies = [
+ "oxiguitar-alphatex",
+ "oxiguitar-model",
+ "oxiguitar-plugin",
+ "serde_json",
+]
+
+[[package]]
+name = "oxiguitar-android"
+version = "1.1.0"
 dependencies = [
  "android-activity",
  "cpal",
@@ -3325,7 +3388,7 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-mobile"
-version = "1.0.0"
+version = "1.1.0"
 dependencies = [
  "i-slint-backend-testing",
  "i-slint-core",
@@ -3349,6 +3412,18 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "oxiguitar-plugin-api",
+]
+
+[[package]]
+name = "oxiguitar-musicxml-plugin"
+version = "1.1.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-musicxml?tag=v1.1.0#d26f111fdd64b245f66c7aae3fcf73165e50f938"
+dependencies = [
+ "musicxml",
+ "oxiguitar-model",
+ "oxiguitar-plugin",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]
@@ -3983,7 +4058,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.101.0",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -4500,7 +4575,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.61.2",
+ "windows-sys 0.52.0",
 ]
 
 [[package]]
@@ -5636,9 +5711,9 @@ dependencies = [
 
 [[package]]
 name = "zbus"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5db4be7c075cb421e4b7ee645541604239bd243ba7c357511f4ff3a74b555907"
+checksum = "ab2f4ff70bd33dde7eeb4f4cc8d227d919fdbb45227c26ea72e4e343fb9ffd7b"
 dependencies = [
  "async-broadcast",
  "async-executor",
@@ -5671,9 +5746,9 @@ dependencies = [
 
 [[package]]
 name = "zbus_macros"
-version = "5.19.0"
+version = "5.19.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2990635d09ade6df1868f72f8cac69a876a90981e8bd3c40b1be413f8dc88f40"
+checksum = "c7c03dd632319a517712c52b4839b3ea69b4fe702dc4d695886db808dc5307bd"
 dependencies = [
  "proc-macro-crate",
  "proc-macro2",
@@ -5854,9 +5929,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant"
-version = "5.15.1"
+version = "5.15.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "80bf6d6cd6a4b601acb64cfb8284cdc643fcfa75ef26ae3c46ec8aa4e8a1fbb7"
+checksum = "e00fd8728c81d48b67a05acc60dae50faeefd3e22affd54593d1012f6d766346"
 dependencies = [
  "endi",
  "enumflags2",
@@ -5882,9 +5957,9 @@ dependencies = [
 
 [[package]]
 name = "zvariant_utils"
-version = "4.2.0"
+version = "4.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bad0294361a320b694a328460dc73add56c306150f5cb6bfafc44446120008a3"
+checksum = "4ffb822eb6f6c1e6270fb5b36ed350e44ac6ae864ac333f9e055d72007b507da"
 dependencies = [
  "proc-macro2",
  "quote",

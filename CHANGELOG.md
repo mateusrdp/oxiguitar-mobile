@@ -2,6 +2,18 @@
 
 ## [Unreleased]
 
+## [1.1.0] - 2026-12-30
+
+### Added
+
+- alphaTex files (`.atex`, `.alphatex`) open and are saved, through the desktop's own plugin. alphaTex is the text format of [alphaTab](https://alphatab.net), by Daniel Kuschny and contributors.
+- MusicXML files (`.musicxml`, `.xml`), also compressed (`.mxl`), open and are saved, through the desktop's own plugin.
+- A combobox beside the buttons for editing copies the selected bars as text to Android's clipboard: as MusicXML, which shows as those bars once it is pasted into an [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian) note, or as alphaTex, to paste into a note or a message. Its icon tells which of the two was picked last. The app then says which bars it copied and what in them the text can't hold.
+
+### Security
+
+- zbus 5.19.2 and zvariant 5.15.2 (RUSTSEC-2026-0724, RUSTSEC-2026-0740, RUSTSEC-2026-0741) and field-offset 0.3.8, whose earlier version was withdrawn. zbus and zvariant are only in the desktop window that developers try the app in, never in the APK.
+
 ## [1.0.0] - 2026-12-26
 
 ### Added

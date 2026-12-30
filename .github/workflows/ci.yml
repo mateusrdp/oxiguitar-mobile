@@ -5,19 +5,31 @@
 # Made by OxiGuitar's scripts/new-repo.sh with oxiguitar's action pins and
 # Rust. The Rust jobs wait for a Cargo.toml: until the repository has one
 # they are skipped, which ci-success counts as passing.
+#
+# The first job, plan, says what there is to test: Linux for pull requests and
+# pushes, nothing for documents or for files that passed already, lints only
+# with the label skip-tests, every system when the Release button asks before a
+# release (oxiguitar-packages' plan.yml has the rules).
 name: CI
+# A run started by hand says in the list what it is for.
+run-name: ${{ inputs.systems && format('CI on {0}', inputs.systems) || '' }}
 
 on:
   pull_request:
   push:
     branches: [develop, main]
   workflow_dispatch:
+    inputs:
+      systems:
+        description: "The systems to test, space separated: linux, windows, macos"
+        type: string
+        default: linux
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 env:
@@ -32,6 +44,18 @@ env:
   APT_PACKAGES: "libfontconfig1-dev"
 
 jobs:
+  plan:
+    uses: mateusrdp/oxiguitar-packages/.github/workflows/plan.yml@main
+    with:
+      systems: |
+        {
+          "test": [
+            {"name": "Linux x86_64", "os": "ubuntu-24.04", "toolchain": "stable"},
+            {"name": "Linux x86_64 MSRV", "os": "ubuntu-24.04", "toolchain": "msrv"},
+            {"name": "Linux ARM64", "os": "ubuntu-24.04-arm", "toolchain": "stable"}
+          ]
+        }
+
   rust:
     name: Is there Rust yet
     runs-on: ubuntu-24.04
@@ -57,8 +81,8 @@ jobs:
 
   lint:
     name: Lint and docs
-    needs: rust
-    if: needs.rust.outputs.present == 'true'
+    needs: [rust, plan]
+    if: needs.rust.outputs.present == 'true' && needs.plan.outputs.lint == 'true'
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v7
@@ -88,18 +112,15 @@ jobs:
 
   test:
     name: Test (${{ matrix.name }})
-    needs: rust
-    if: needs.rust.outputs.present == 'true'
+    needs: [rust, plan]
+    if: needs.rust.outputs.present == 'true' && fromJSON(needs.plan.outputs.systems).test[0] != null
     runs-on: ${{ matrix.os }}
     # Linux only: the app runs on phones, and nobody runs it on Windows. macOS
     # joins with the iOS app, whose tests it can run.
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { name: Linux x86_64, os: ubuntu-24.04, toolchain: stable }
-          - { name: Linux x86_64 MSRV, os: ubuntu-24.04, toolchain: msrv }
-          - { name: Linux ARM64, os: ubuntu-24.04-arm, toolchain: stable }
+        include: ${{ fromJSON(needs.plan.outputs.systems).test }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
@@ -170,8 +191,8 @@ jobs:
 
   apk:
     name: APK (${{ matrix.abi }})
-    needs: rust
-    if: needs.rust.outputs.present == 'true'
+    needs: [rust, plan]
+    if: needs.rust.outputs.present == 'true' && needs.plan.outputs.linux == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -265,7 +286,7 @@ jobs:
   ci-success:
     name: ci-success
     if: always()
-    needs: [rust, fmt, lint, test, deny, scripts, apk, emulator, update]
+    needs: [plan, rust, fmt, lint, test, deny, scripts, apk, emulator, update]
     runs-on: ubuntu-24.04
     steps:
       - name: Every job passed
@@ -273,7 +294,7 @@ jobs:
           RESULTS: ${{ toJSON(needs.*.result) }}
         run: |
           echo "$RESULTS"
-          # 'skipped' is fine: the Rust jobs wait for a Cargo.toml.
-          if echo "$RESULTS" | grep -Eq '"(failure|cancelled)"'; then
-            exit 1
-          fi
+          # Only these two pass: 'skipped' is what the plan had no need of, or
+          # Rust jobs waiting for a Cargo.toml. A job that GitHub never gave a
+          # runner says 'abandoned', and must not count as tested.
+          jq -e 'all(.[]; . == "success" or . == "skipped")' <<< "$RESULTS"

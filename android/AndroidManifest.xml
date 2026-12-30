@@ -38,6 +38,8 @@
                 <data android:mimeType="application/octet-stream" />
                 <data android:mimeType="application/x-guitar-pro" />
                 <data android:mimeType="application/gpx+xml" />
+                <data android:mimeType="application/vnd.recordare.musicxml+xml" />
+                <data android:mimeType="application/vnd.recordare.musicxml" />
                 <data android:mimeType="audio/midi" />
                 <data android:mimeType="audio/mid" />
                 <data android:mimeType="audio/x-midi" />

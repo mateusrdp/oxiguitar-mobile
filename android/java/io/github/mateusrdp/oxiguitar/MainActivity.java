@@ -6,6 +6,8 @@ package io.github.mateusrdp.oxiguitar;
 import android.app.NativeActivity;
 import android.content.ActivityNotFoundException;
 import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.ContentResolver;
 import android.content.Context;
 import android.content.Intent;
@@ -484,6 +486,12 @@ public class MainActivity extends NativeActivity {
         } catch (SecurityException e) {
             return false;
         }
+    }
+
+    /** Puts a text on the clipboard. Called from the native thread. */
+    public void copy(String text) {
+        runOnUiThread(() -> ((ClipboardManager) getSystemService(CLIPBOARD_SERVICE))
+                .setPrimaryClip(ClipData.newPlainText("OxiGuitar", text)));
     }
 
     /** Reads a kept file again, or null when it can't. Called from a native thread. */

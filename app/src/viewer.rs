@@ -17,11 +17,13 @@ use std::time::Instant;
 
 use oxiguitar_display::Rect;
 use oxiguitar_host::SharedSettings;
+use oxiguitar_host::api::event::Selection;
 use oxiguitar_layout::Hits;
+use oxiguitar_model::Score;
 use slint::{Color, ComponentHandle, Image, Model, ModelRc, SharedString, VecModel};
 
 use crate::canvas::{Sheets, TILE};
-use crate::document::{Document, Instruments, Offer, Reader};
+use crate::document::{CopiedText, Document, Instruments, Offer, Reader};
 use crate::editor::Editor;
 use crate::kept::{self, Ink, View};
 use crate::page::{self, Ask, Colours, Shape, Tell};
@@ -30,7 +32,7 @@ use crate::player::{Now, Player};
 use crate::recent::{File, Recent};
 use crate::sound::{Output, Prepare, Sound};
 use crate::sounds;
-use crate::ui::{AppWindow, Ink as LookInk, Look, Panel, Paper, Tile};
+use crate::ui::{AppWindow, Ink as LookInk, Language, Look, Panel, Paper, Tile};
 use crate::work::{self, Keeper};
 
 pub use saving::{SAVING, saved};
@@ -51,6 +53,9 @@ pub type ReadAgain = Arc<dyn Fn(&str) -> Option<Vec<u8>> + Send + Sync>;
 
 /// [`System::save`].
 pub type SaveAs = Box<dyn Fn(&str, Option<&str>)>;
+
+/// Bars of a song as text: [`Reader::copy_as_text`].
+type CopyAsText = Box<dyn Fn(&Score, Selection, Language) -> Result<CopiedText, String>>;
 
 /// Where the program is, and what only its system can do.
 pub struct System {
@@ -73,6 +78,8 @@ pub struct System {
     /// of `data`. It says so through [`saved`], also after the app was ended
     /// and started again meanwhile.
     pub save: SaveAs,
+    /// Puts a text on the system's clipboard.
+    pub copy: Box<dyn Fn(&str)>,
     /// Opens the system's sound output.
     pub output: Output,
     /// The app is about to sound (`true`), or has stopped. Whether it may: not
@@ -179,6 +186,8 @@ struct State {
     sounds_changed: u64,
     parse: Parse,
     write: Write,
+    copy_as_text: CopyAsText,
+    copy: Box<dyn Fn(&str)>,
     save: SaveAs,
     read: ReadAgain,
     forget: Box<dyn Fn(&str)>,
@@ -390,6 +399,10 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
         let reader = reader.clone();
         move |song: &Document| reader().offers(song)
     });
+    let copy_as_text = Box::new({
+        let reader = reader.clone();
+        move |score: &Score, selection, language| reader().copy_as_text(score, selection, language)
+    });
     let prepare = Box::new(move || -> Prepare {
         let reader = reader.clone();
         let mut instruments = None;
@@ -404,6 +417,7 @@ pub fn run(system: System) -> Result<(), slint::PlatformError> {
         settings,
         parse,
         write,
+        copy_as_text,
         prepare,
         Rc::new(Instant::now),
     )?;
@@ -419,6 +433,7 @@ pub(crate) fn window(
     settings: SharedSettings,
     parse: Parse,
     write: Write,
+    copy_as_text: CopyAsText,
     prepare: Box<dyn Fn() -> Prepare>,
     now: Now,
 ) -> Result<AppWindow, slint::PlatformError> {
@@ -430,6 +445,8 @@ pub(crate) fn window(
         sounds_changed: 0,
         parse,
         write,
+        copy_as_text,
+        copy: system.copy,
         save: system.save,
         read: system.read,
         forget: system.forget,
@@ -479,6 +496,7 @@ pub(crate) fn window(
     }));
     ui.set_tiles(state.borrow().shown.clone().into());
     show_view(&state.borrow(), &ui);
+    ui.set_language(kept::get(&state.borrow().settings, editing::LANGUAGE));
     HERE.set(Some((state.clone(), ui.as_weak())));
 
     ui.on_open(system.pick);
@@ -649,6 +667,14 @@ pub(crate) fn window(
         }
     });
     ui.on_save(with(&state, &ui, |s, _| saving::ask(&s.borrow())));
+    ui.on_copy_as({
+        let (state, ui) = (state.clone(), ui.as_weak());
+        move |language| {
+            if let Some(ui) = ui.upgrade() {
+                editing::copy_as_text(&state, &ui, language);
+            }
+        }
+    });
     ui.on_save_as({
         let (state, ui) = (state.clone(), ui.as_weak());
         move |i| {
@@ -794,7 +820,7 @@ fn read(s: &mut State, file: impl FnOnce() -> Option<(File, Option<PathBuf>)> + 
 
 /// The changes that are kept in a file, if any. Those that can't be read are put
 /// aside, and why is a sentence for the user.
-fn take_up(path: &std::path::Path) -> Result<Option<oxiguitar_model::Score>, String> {
+fn take_up(path: &std::path::Path) -> Result<Option<Score>, String> {
     work::read(path).map_err(|why| {
         let _ = std::fs::rename(path, path.with_extension("unread"));
         format!("The changes to this song can't be read: {why}.")
@@ -802,11 +828,7 @@ fn take_up(path: &std::path::Path) -> Result<Option<oxiguitar_model::Score>, Str
 }
 
 /// A file that was read, and the changes that were kept of it.
-type Opened = (
-    Document,
-    File,
-    Result<Option<oxiguitar_model::Score>, String>,
-);
+type Opened = (Document, File, Result<Option<Score>, String>);
 
 /// Shows the file that was read, or why it wasn't. What was open stays open
 /// then.

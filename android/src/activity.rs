@@ -37,6 +37,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
     let (picker, back, sounds) = (app.clone(), app.clone(), app.clone());
     let (reader, forgetter) = (app.clone(), app.clone());
     let (waker, bars, saver) = (app.clone(), app.clone(), app.clone());
+    let copier = app.clone();
     Ok(System {
         cache: data.with_file_name("cache"),
         data,
@@ -45,6 +46,7 @@ fn system(app: AndroidApp) -> Result<System, String> {
         read: Arc::new(move |address| read(&reader, address)),
         forget: Box::new(move |address| forget(&forgetter, address)),
         save: Box::new(move |name, near| save(&saver, name, near)),
+        copy: Box::new(move |text| copy(&copier, text)),
         output: Arc::new(crate::audio::open),
         sounding: Box::new(move |on| sounding(&app, on)),
         awake: Box::new(move |on| awake(&waker, on)),
@@ -132,6 +134,23 @@ fn save(app: &AndroidApp, name: &str, near: Option<&str>) {
     });
     if let Err(e) = shown {
         saved(Err(format!("Android's file picker didn't open: {e}")));
+    }
+}
+
+/// Puts a text on Android's clipboard.
+fn copy(app: &AndroidApp, text: &str) {
+    let copied = with_activity(app, |env, activity| {
+        let text = env.new_string(text)?;
+        env.call_method(
+            activity,
+            jni_str!("copy"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&text)],
+        )
+        .map(drop)
+    });
+    if let Err(e) = copied {
+        eprintln!("not copied: {e}");
     }
 }
 
