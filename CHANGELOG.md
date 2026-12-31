@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
 ### Changed
 
 - Bars copied as MusicXML are the MusicXML alone, as alphaTex is: paste them into a `musicxml` code block that you write yourself.
