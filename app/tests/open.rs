@@ -165,30 +165,27 @@ fn opens_compressed_musicxml() {
 
 #[test]
 fn copies_bars_as_alphatex() {
-    copies_bars(Language::Alphatex, |text| {
-        assert!(text.starts_with('\\'), "{text}");
-        text.to_owned()
-    });
+    copies_bars(Language::Alphatex, "\\");
 }
 
-/// What is copied is a whole code block, for a note.
+/// The music alone: the code block around it is the user's to write.
 #[test]
 fn copies_bars_as_musicxml() {
-    copies_bars(Language::Musicxml, |text| {
-        let inside = text.strip_prefix("```musicxml\n").unwrap();
-        inside.strip_suffix("\n```\n").unwrap().to_owned()
-    });
+    copies_bars(Language::Musicxml, "<?xml ");
 }
 
-/// Through the plugin's own tool, as the desktop's menu runs it. `song_in`
-/// takes the song out of what was copied.
-fn copies_bars(language: Language, song_in: fn(&str) -> String) {
+/// Through the plugin's own tool, as the desktop's menu runs it. What is copied
+/// begins with `start`.
+fn copies_bars(language: Language, start: &str) {
     let copy = |score: &Score, selection| {
         let copied = reader().copy_as_text(score, selection, language).unwrap();
         assert!(copied.said.starts_with("Copied bar"), "{}", copied.said);
         // What another app pastes. The file's name doesn't matter.
-        let pasted = song_in(&copied.text);
-        reader().read("pasted", pasted.as_bytes()).unwrap().score
+        assert!(copied.text.starts_with(start), "{}", copied.text);
+        reader()
+            .read("pasted", copied.text.as_bytes())
+            .unwrap()
+            .score
     };
     let bytes = std::fs::read(root().join("fixtures/oxiguitar-test-song.gp")).unwrap();
     let song = reader().read("song.gp", &bytes).unwrap();

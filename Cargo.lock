@@ -3416,8 +3416,8 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-musicxml-plugin"
-version = "1.1.0"
-source = "git+https://github.com/mateusrdp/oxiguitar-musicxml?tag=v1.1.0#d26f111fdd64b245f66c7aae3fcf73165e50f938"
+version = "1.2.0"
+source = "git+https://github.com/mateusrdp/oxiguitar-musicxml?tag=v1.2.0#ca9d6e66295f4bc49603c8e9ac687e78f5c94513"
 dependencies = [
  "musicxml",
  "oxiguitar-model",
