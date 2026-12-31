@@ -2,6 +2,16 @@
 
 ## [Unreleased]
 
+## [1.2.0] - 2026-12-31
+
+### Changed
+
+- Bars copied as MusicXML are the MusicXML alone, as alphaTex is: paste them into a `musicxml` code block that you write yourself.
+
+### Fixed
+
+- **Guitars and basses from MuseScore no longer show one or two octaves up the neck.** The app has the MusicXML plugin's 1.2.0.
+
 ## [1.1.0] - 2026-12-30
 
 ### Added

@@ -49,7 +49,7 @@ Rhythm, effects and Delete then go for everything that is selected.
 
 This is one button with a list, which opens over it. Pick one of the two, and the bars of what is selected, or the caret's bar, are copied. The button then shows the one you picked last, which has a tick in the list. Pick it again to copy again.
 
-- **MusicXML** is for a note in [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian). Paste it on an empty line, and with the OxiGuitar plugin there the note shows those bars. There is nothing to type around it.
+- **MusicXML** is for a note in [Obsidian](https://github.com/mateusrdp/oxiguitar-obsidian). Paste it into a `musicxml` code block, and with the OxiGuitar plugin there the note shows those bars.
 - **[alphaTex](https://alphatab.net/docs/alphatex/introduction)** is shorter, and people can read it. Paste it anywhere. In an `alphatex` code block in Obsidian it shows as a score too.
 
 The bars are then on Android's clipboard. The app says which ones, and what in them the text can't hold: MusicXML has no palm mutes, for one, and alphaTex no colours for bars.
