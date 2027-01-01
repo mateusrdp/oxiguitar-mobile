@@ -103,7 +103,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
  "x11rb",
 ]
 
@@ -1006,7 +1006,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -3237,7 +3237,7 @@ name = "oxiguitar-alphatex"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-alphatex?tag=v1.0.0#ef8d7ae2840a5c33a2e48b0c3785959e368f4b33"
 dependencies = [
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
 ]
 
 [[package]]
@@ -3246,7 +3246,7 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-alphatex?tag=v1.0.0#ef8d7ae2840a5c33a2e48b0c3785959e368f4b33"
 dependencies = [
  "oxiguitar-alphatex",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-plugin",
  "serde_json",
 ]
@@ -3279,11 +3279,11 @@ dependencies = [
 
 [[package]]
 name = "oxiguitar-edit"
-version = "1.0.0"
-source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
+version = "1.0.2"
+source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.2#04b7460ada218ee6215fe62d2c3dd412a0d69a26"
 dependencies = [
  "chordparser",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.2",
 ]
 
 [[package]]
@@ -3291,7 +3291,7 @@ name = "oxiguitar-formats"
 version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-guitarpro?tag=v1.0.0#efeac7fc6a7d60db522b253bc5084131e0660302"
 dependencies = [
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-plugin",
  "quick-xml",
  "zip",
@@ -3361,7 +3361,7 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "oxiguitar-display",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
 ]
 
 [[package]]
@@ -3370,7 +3370,7 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-midi-file?tag=v1.0.0#1625454ebdd9c980804dcfa98f8ff17fcb74e731"
 dependencies = [
  "midly",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-play",
  "oxiguitar-plugin",
 ]
@@ -3396,7 +3396,7 @@ dependencies = [
  "oxiguitar-edit",
  "oxiguitar-host",
  "oxiguitar-layout",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-play",
  "oxiguitar-render",
  "serde",
@@ -3415,12 +3415,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiguitar-model"
+version = "1.0.2"
+source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.2#04b7460ada218ee6215fe62d2c3dd412a0d69a26"
+
+[[package]]
 name = "oxiguitar-musicxml-plugin"
 version = "1.2.0"
 source = "git+https://github.com/mateusrdp/oxiguitar-musicxml?tag=v1.2.0#ca9d6e66295f4bc49603c8e9ac687e78f5c94513"
 dependencies = [
  "musicxml",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-plugin",
  "serde_json",
  "zip",
@@ -3432,7 +3437,7 @@ version = "1.0.0"
 source = "git+https://github.com/mateusrdp/oxiguitar?tag=v1.0.0#1c6e60faf39e8c0870e91e22240bfe31c48b525e"
 dependencies = [
  "oxiguitar-host",
- "oxiguitar-model",
+ "oxiguitar-model 1.0.0",
  "oxiguitar-plugin-api",
  "rtrb",
 ]
@@ -4058,7 +4063,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4575,7 +4580,7 @@ dependencies = [
  "getrandom",
  "once_cell",
  "rustix 1.1.7",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
